@@ -1,7 +1,8 @@
 /**
- * « Modifier du texte existant » : Goliath ne réécrit pas le contenu du PDF. Il pose une
- * superposition — un rectangle de la couleur du fond qui masque le texte d'origine — puis écrit
- * le nouveau texte par-dessus. Les couleurs sont relevées sur un rendu de la zone concernée.
+ * « Modifier du texte existant ». À l'écran, un rectangle de la couleur du fond masque le texte
+ * d'origine et le nouveau texte est écrit par-dessus ; les couleurs sont relevées sur un rendu de
+ * la zone concernée. À l'enregistrement, l'export retire réellement le texte d'origine du contenu
+ * de la page et écrit le nouveau à sa place (voir export/textEdit.ts).
  */
 import { rgbToHex } from "../../lib/color";
 import { inflate } from "../../lib/geometry";

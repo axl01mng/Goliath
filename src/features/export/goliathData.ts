@@ -42,7 +42,8 @@ export function serializeEdits(model: DocModel, assets: Record<string, AssetInpu
   const annotations: StoredAnnotation[] = [];
   for (const a of model.annotations) {
     const index = pageIndex.get(a.pageId);
-    if (index === undefined) continue;
+    // Texte existant modifié : il fait désormais partie du contenu de la page.
+    if (index === undefined || (a.type === "text" && a.cover)) continue;
     const { pageId: _omit, ...rest } = a;
     void _omit;
     annotations.push({ ...rest, pageIndex: index } as StoredAnnotation);

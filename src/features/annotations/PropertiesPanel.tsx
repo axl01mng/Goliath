@@ -30,7 +30,8 @@ type Field =
   | "noteText"
   | "comment"
   | "stamp"
-  | "scale";
+  | "scale"
+  | "matchFont";
 
 const TEXT_FIELDS: Field[] = ["font", "size", "color", "bold", "italic"];
 
@@ -84,7 +85,7 @@ function fieldsFor(a: Annotation): Field[] {
     case "note":
       return ["color", "noteText"];
     case "text":
-      return a.cover ? [...TEXT_FIELDS, "align", "background"] : [...TEXT_FIELDS, "align", "background", "border"];
+      return a.cover ? [...TEXT_FIELDS, "matchFont", "align", "background"] : [...TEXT_FIELDS, "align", "background", "border"];
     case "image":
       return ["opacity"];
     case "stamp":
@@ -107,7 +108,7 @@ function Row({ label, children, htmlFor }: { label: string; children: ReactNode;
   );
 }
 
-type Values = Partial<ToolStyle> & { align?: TextAlign; background?: string | null; noteText?: string; comment?: string };
+type Values = Partial<ToolStyle> & { align?: TextAlign; background?: string | null; noteText?: string; comment?: string; matchFont?: boolean };
 
 const inputClass = "h-8 rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1.5";
 
@@ -287,6 +288,20 @@ function Editor({ fields, values, onChange, highlight }: { fields: Field[]; valu
           )}
         </div>
       )}
+      {has("matchFont") && (
+        <label className="mb-4 flex gap-2 text-[12.5px] leading-snug">
+          <input
+            type="checkbox"
+            className="mt-0.5 shrink-0 accent-accent-600"
+            checked={values.matchFont !== false}
+            onChange={(e) => onChange({ matchFont: e.target.checked }, "matchFont")}
+          />
+          <span>
+            {t("props.matchFont")}
+            <span className="mt-0.5 block text-[11.5px] text-[var(--text-muted)]">{t("props.matchFontHint")}</span>
+          </span>
+        </label>
+      )}
       {has("noteText") && (
         <Row label={t("props.noteText")} htmlFor="prop-note">
           <textarea
@@ -323,6 +338,7 @@ function valuesOf(a: Annotation): Values {
   if ("fill" in a) v.fill = a.fill;
   if (a.type === "text") Object.assign(v, { font: a.font, size: a.size, bold: a.bold, italic: a.italic, align: a.align, background: a.background });
   if (a.type === "text") v.border = a.border ?? null;
+  if (a.type === "text" && a.cover) v.matchFont = a.matchFont !== false;
   if (a.type === "note") v.noteText = a.text;
   else v.comment = a.comment ?? "";
   if (a.type === "stamp") Object.assign(v, { stampPreset: a.preset, stampLabel: a.label });
@@ -369,6 +385,8 @@ function applyPatch(a: Annotation, patch: Values): Annotation {
     }
     if (allowed.includes(key as Field)) next[key] = value;
   }
+  // Texte modifié : choisir une police, le gras ou l'italique, c'est renoncer à la police d'origine.
+  if (a.type === "text" && a.cover && !("matchFont" in patch) && ("font" in patch || "bold" in patch || "italic" in patch)) next.matchFont = false;
   next.modifiedAt = Date.now();
   return next as unknown as Annotation;
 }
@@ -403,7 +421,7 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
         {cover && (
           <p className="mb-4 flex gap-2 rounded-md bg-amber-50 p-2.5 text-[12px] leading-snug text-amber-900 dark:bg-amber-950/60 dark:text-amber-100">
             <Info size={15} className="mt-px shrink-0" aria-hidden="true" />
-            {t("props.overlayNote")}
+            {t("props.editTextNote")}
           </p>
         )}
         <Editor
@@ -436,7 +454,7 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
         {tool === "editText" && (
           <p className="mb-4 flex gap-2 rounded-md bg-amber-50 p-2.5 text-[12px] leading-snug text-amber-900 dark:bg-amber-950/60 dark:text-amber-100">
             <Info size={15} className="mt-px shrink-0" aria-hidden="true" />
-            {t("props.overlayNote")}
+            {t("props.editTextNote")}
           </p>
         )}
         {TOOL_NOTES[tool] && <p className="mb-4 text-[12px] leading-snug text-[var(--text-muted)]">{t(TOOL_NOTES[tool])}</p>}

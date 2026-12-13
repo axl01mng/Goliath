@@ -470,3 +470,161 @@ describe("exportPdf — formulaires", () => {
     expect(doc.getForm().getFields()).toHaveLength(4);
   });
 });
+
+describe("exportPdf — modification réelle du texte d'origine", () => {
+  const SIZE = 18;
+
+  /** Annotation « Modifier du texte existant » couvrant [x0, x1] sur la ligne de base `baseY` (espace de base). */
+  function edited(pageId: string, x0: number, x1: number, baseY: number, text: string, extra: Partial<Extract<Annotation, { type: "text" }>> = {}): Annotation {
+    return {
+      id: "edit",
+      pageId,
+      type: "text",
+      rect: { x: x0 - 3, y: baseY - SIZE - 2, w: x1 - x0 + 6, h: SIZE * 1.2 + 4 },
+      rotation: 0,
+      text,
+      font: "helvetica",
+      size: SIZE,
+      color: "#000000",
+      bold: false,
+      italic: false,
+      align: "left",
+      background: "#ffffff",
+      cover: true,
+      ...extra,
+    };
+  }
+
+  async function helvetica() {
+    return (await PDFDocument.create()).embedFont("Helvetica");
+  }
+
+  it("retire l'ancien mot et écrit le nouveau dans la police d'origine, sur la même ligne de base", async () => {
+    const { listGlyphs } = await import("./textEdit");
+    const font = await helvetica();
+    const src = await makePdf([{ label: "Bonjour le monde", width: 400 }]);
+    const model = await modelFor(src);
+    const x0 = 40 + font.widthOfTextAtSize("Bonjour ", SIZE);
+    const x1 = 40 + font.widthOfTextAtSize("Bonjour le", SIZE);
+    for (const flatten of [false, true]) {
+      const annotations = [edited(model.pages[0].id, x0, x1, 100, "la")];
+      const { bytes, warnings } = await exportPdf(input({ base: src }, { ...model, annotations }, { options: { flatten } }));
+      expect(warnings).toEqual([]);
+      const page = (await PDFDocument.load(bytes)).getPage(0);
+      const glyphs = listGlyphs(page);
+      expect(glyphs.map((g) => g.text).join("")).toBe("Bonjour  mondela");
+      const l = glyphs[glyphs.length - 2];
+      // Même police, même taille, même ligne de base et même début que le mot remplacé.
+      expect(l.font.dict).toBe(glyphs[0].font.dict);
+      expect(l.size).toBeCloseTo(SIZE);
+      expect(l.origin.y).toBeCloseTo(300);
+      expect(l.origin.x).toBeCloseTo(x0);
+      // Le texte d'origine a disparu : PDF.js ne le trouve plus.
+      const text = (await pageTexts(bytes))[0];
+      expect(text).not.toContain("le monde");
+      expect(text).toContain("la");
+      // Plus d'annotation ni de données d'édition pour ce texte : il fait partie de la page.
+      expect((await pageAnnotations(bytes))[0]).toHaveLength(0);
+      expect(await attachmentNames(bytes)).not.toContain(GOLIATH_ATTACHMENT);
+    }
+  });
+
+  it("ne laisse le texte retiré nulle part dans le fichier enregistré", async () => {
+    const { decodePDFRawStream, PDFRawStream } = await import("pdf-lib");
+    /** Le fichier brut et chaque flux décodé, en minuscules. */
+    const everything = async (bytes: Uint8Array) => {
+      const latin1 = new TextDecoder("latin1");
+      const out = [latin1.decode(bytes)];
+      for (const [, obj] of (await PDFDocument.load(bytes)).context.enumerateIndirectObjects()) {
+        if (obj instanceof PDFRawStream) out.push(latin1.decode(decodePDFRawStream(obj).decode()));
+      }
+      return out.join("\n").toLowerCase();
+    };
+    const SECRET_HEX = "534543524554"; // « SECRET » en WinAnsi, tel que pdf-lib l'écrit (<…> Tj).
+    const font = await helvetica();
+    const src = await makePdf([{ label: "Code SECRET ici", width: 400 }]);
+    expect(await everything(src)).toContain(SECRET_HEX);
+    const model = await modelFor(src);
+    const x0 = 40 + font.widthOfTextAtSize("Code ", SIZE);
+    const x1 = 40 + font.widthOfTextAtSize("Code SECRET", SIZE);
+    for (const flatten of [false, true]) {
+      const annotations = [edited(model.pages[0].id, x0, x1, 100, "PUBLIC")];
+      const { bytes } = await exportPdf(input({ base: src }, { ...model, annotations }, { options: { flatten } }));
+      const all = await everything(bytes);
+      expect(all).not.toContain(SECRET_HEX);
+      expect(all).not.toContain("secret");
+      expect((await pageTexts(bytes))[0]).toContain("PUBLIC");
+    }
+  });
+
+  it("utilise la police standard choisie si la police d'origine est désactivée", async () => {
+    const { listGlyphs } = await import("./textEdit");
+    const font = await helvetica();
+    const src = await makePdf([{ label: "Bonjour le monde", width: 400 }]);
+    const model = await modelFor(src);
+    const x0 = 40 + font.widthOfTextAtSize("Bonjour ", SIZE);
+    const x1 = 40 + font.widthOfTextAtSize("Bonjour le", SIZE);
+    const annotations = [edited(model.pages[0].id, x0, x1, 100, "la", { matchFont: false, font: "times" })];
+    const { bytes } = await exportPdf(input({ base: src }, { ...model, annotations }));
+    const glyphs = listGlyphs((await PDFDocument.load(bytes)).getPage(0));
+    const l = glyphs[glyphs.length - 2];
+    expect(l.font.baseFont).toBe("Times-Roman");
+    expect(l.origin.y).toBeCloseTo(300);
+  });
+
+  it("garde le cache de l'aperçu quand aucun texte n'est trouvé sous la boîte", async () => {
+    const src = await makePdf([{ label: "Bonjour", width: 400 }]);
+    const model = await modelFor(src);
+    const annotations = [edited(model.pages[0].id, 40, 140, 300, "Ajout")];
+    const { bytes, warnings } = await exportPdf(input({ base: src }, { ...model, annotations }));
+    expect(warnings).toContain("textKept");
+    expect((await pageTexts(bytes))[0]).toBe("Bonjour Ajout");
+  });
+
+  it("revient à la police standard si la police d'origine n'a pas les caractères", async () => {
+    const { listGlyphs } = await import("./textEdit");
+    // Police composite en sous-ensemble : seuls A, B, C, D existent.
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const toUnicode = ctx.register(ctx.flateStream("1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0001> <0004> <0041> endbfrange"));
+    const cid = ctx.register(ctx.obj({ Type: "Font", Subtype: "CIDFontType2", BaseFont: "ABCDEF+Essai", DW: 600 }));
+    const f0 = ctx.register(ctx.obj({ Type: "Font", Subtype: "Type0", BaseFont: "ABCDEF+Essai", Encoding: "Identity-H", DescendantFonts: [cid], ToUnicode: toUnicode }));
+    const page = doc.addPage([400, 400]);
+    page.node.set(PDFName.of("Contents"), ctx.register(ctx.flateStream(`BT /F0 ${SIZE} Tf 40 300 Td <0001000200030004> Tj ET`)));
+    page.node.set(PDFName.of("Resources"), ctx.obj({ Font: { F0: f0 } }));
+    const src = await doc.save();
+    const model = await modelFor(src);
+    const x0 = 40 + SIZE * 0.6;
+    const x1 = 40 + SIZE * 1.2;
+    // C existe : police d'origine ; Z manque : police standard ; « CCCZ » : mélange, glyphe par glyphe.
+    for (const [text, fonts] of [["C", ["Essai"]], ["Z", ["Helvetica"]], ["CCCZ", ["Essai", "Essai", "Essai", "Helvetica"]]] as const) {
+      const annotations = [edited(model.pages[0].id, x0, x1, 100, text)];
+      const { bytes } = await exportPdf(input({ base: src }, { ...model, annotations }));
+      const glyphs = listGlyphs((await PDFDocument.load(bytes)).getPage(0));
+      expect(glyphs.map((g) => g.text).join("")).toBe(`ACD${text}`);
+      const added = glyphs.slice(3);
+      expect(added.map((g) => g.font.baseFont)).toEqual(fonts);
+      expect(added[0].origin.x).toBeCloseTo(x0);
+      expect(added[0].origin.y).toBeCloseTo(300);
+      // Les glyphes se suivent sans chevauchement, quelle que soit leur police.
+      for (let i = 1; i < added.length; i++) expect(added[i].origin.x).toBeGreaterThan(added[i - 1].origin.x + SIZE * 0.5);
+    }
+  });
+
+  it("retrouve le texte sur une page tournée", async () => {
+    const font = await helvetica();
+    const src = await makePdf([{ label: "Bonjour le monde", width: 400, rotate: 90 }]);
+    const model = await modelFor(src);
+    const pm = model.pages[0];
+    // Zone du mot « le » (espace PDF) ramenée dans l'espace de base de la page tournée.
+    const { invert } = await import("./coords");
+    const toBase = invert(pageMatrix(pm));
+    const a = applyMatrix(toBase, { x: 40 + font.widthOfTextAtSize("Bonjour ", SIZE) - 1, y: 296 });
+    const b = applyMatrix(toBase, { x: 40 + font.widthOfTextAtSize("Bonjour le", SIZE) + 1, y: 312 });
+    const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+    const annotation = { ...edited(pm.id, 0, 0, 0, "la"), rect: { x: rect.x + rect.w / 2 - rect.h / 2, y: rect.y + rect.h / 2 - rect.w / 2, w: rect.h, h: rect.w }, rotation: 270 as Rotation };
+    const { bytes, warnings } = await exportPdf(input({ base: src }, { ...model, annotations: [annotation] }));
+    expect(warnings).toEqual([]);
+    expect((await pageTexts(bytes))[0]).not.toContain("le monde");
+  });
+});

@@ -22,7 +22,7 @@ import {
   type PDFField,
 } from "pdf-lib";
 import { hexToRgb01 } from "../../lib/color";
-import type { Annotation, DocModel, FormValue, PageModel } from "../../state/types";
+import type { Annotation, DocModel, FormValue, PageModel, TextAnnotation } from "../../state/types";
 import { annotationBounds, NOTE_SIZE } from "../annotations/geometry";
 import { measureLabel, POINTS_PER_UNIT } from "../annotations/measure";
 import { caretBounds } from "../annotations/shapes";
@@ -30,7 +30,11 @@ import { stampPdfName } from "../annotations/stamps";
 import { applyMatrix, pageMatrix, rectToPdf, type Matrix } from "./coords";
 import { collectGarbage } from "./gc";
 import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, serializeEdits } from "./goliathData";
-import { DictSink, DocResources, PageSink, paintAnnotation, type AssetInput } from "./painter";
+import { DictSink, DocResources, editedRegion, PageSink, paintAnnotation, paintEditedText, type AssetInput } from "./painter";
+import { removeTextInRegions, type RegionResult } from "./textEdit";
+
+/** Texte existant modifié : remplacé dans le contenu de la page, dans les deux modes d'enregistrement. */
+export const isEditedText = (a: Annotation): a is TextAnnotation => a.type === "text" && a.cover;
 
 export interface ExportOptions {
   /** Aplatit les annotations dans le contenu des pages. */
@@ -491,15 +495,20 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
     const annots = byPage.get(pm.id);
     if (!annots?.length) continue;
     const m = pageMatrix(pm);
-    if (options.flatten) {
-      const sink = new PageSink(page);
-      const ops = [];
-      const pageInfo = { width: pm.width, height: pm.height, rotation: pm.rotation };
-      for (const a of annots) ops.push(...(await paintAnnotation(a, m, res, sink, { flatten: true, page: pageInfo, lang: options.lang })));
-      if (ops.length) page.pushOperators(...ops);
-    } else {
-      for (const a of annots) await addEditableAnnotation(doc, page, m, a, res, a.author ?? options.author ?? "", options.lang ?? "fr");
+    // Texte existant modifié : l'ancien texte est d'abord retiré du contenu de la page.
+    const edited = annots.filter(isEditedText);
+    const removal = edited.length ? removeTextInRegions(page, edited.map((a) => editedRegion(a, m))) : null;
+    const regions = new Map<Annotation, RegionResult>(edited.map((a, k) => [a, removal!.regions[k]]));
+    const sink = new PageSink(page);
+    const ops = [];
+    const pageInfo = { width: pm.width, height: pm.height, rotation: pm.rotation };
+    for (const a of annots) {
+      const region = regions.get(a);
+      if (region) ops.push(...(await paintEditedText(a as TextAnnotation, m, res, sink, { region, used: removal!.used })));
+      else if (options.flatten) ops.push(...(await paintAnnotation(a, m, res, sink, { flatten: true, page: pageInfo, lang: options.lang })));
+      else await addEditableAnnotation(doc, page, m, a, res, a.author ?? options.author ?? "", options.lang ?? "fr");
     }
+    if (ops.length) page.pushOperators(...ops);
   }
 
   // 4. Nettoyage des formulaires, aplatissement éventuel.
@@ -515,7 +524,7 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
 
   // 5. Données d'édition Goliath (annotations modifiables à la réouverture).
   const embed = options.embedEdits ?? !options.flatten;
-  if (embed && model.annotations.length > 0) {
+  if (embed && model.annotations.some((a) => !isEditedText(a))) {
     const json = serializeEdits(model, input.assets);
     await doc.attach(json, GOLIATH_ATTACHMENT, {
       mimeType: "application/json",

@@ -75,9 +75,13 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 **Édition**
 - Texte libre (police, taille, couleur), déplaçable et redimensionnable.
 - Images et signatures (dessinées ou importées), avec signatures enregistrées pour les réutiliser.
-- « Modifier le texte existant » : la nouvelle version du texte est posée **en surimpression** sur
-  l'ancienne (un cache de la couleur du fond, puis le nouveau texte). Le texte d'origine reste dans
-  le fichier ; l'interface l'indique.
+- « Modifier le texte existant » : à l'enregistrement, le texte d'origine situé sous la boîte est
+  **réellement retiré** du contenu de la page : il n'est plus affiché, sélectionnable ni trouvable,
+  et l'ancien contenu n'est pas conservé dans le fichier. Le nouveau texte est écrit à sa place,
+  sur la même ligne de base et à la même taille, dans la police d'origine quand elle contient les
+  caractères voulus (sinon, caractère par caractère, dans la police standard choisie). Le reste de
+  la ligne ne bouge pas. Si aucun texte ne peut être retiré (page numérisée, police non prise en
+  charge), le nouveau texte est posé sur un cache de la couleur du fond, et un message le signale.
 - Remplissage des formulaires (AcroForm), et marques pour les formulaires papier (coche, croix,
   point).
 - Pages : réordonner (glisser-déposer), pivoter, supprimer, dupliquer, insérer une page blanche.
@@ -490,9 +494,14 @@ temporaire, puis remplacement.
 
 ## Limites connues
 
-- **Modifier le texte existant** pose une surimpression : le texte d'origine reste présent
-  dessous (et reste sélectionnable ou trouvable par une recherche). Goliath ne réécrit pas le
-  flux de contenu du PDF.
+- **Modifier le texte existant** remplace le texte dans la boîte, sans réorganiser le paragraphe :
+  un texte plus long n'est pas renvoyé à la ligne suivante du document et peut chevaucher la
+  suite. Le texte d'une image (page numérisée) ne peut pas être retiré : il est masqué par un
+  cache. Les polices verticales, les polices asiatiques à encodage prédéfini et le texte servant
+  de masque de découpe ne sont pas modifiés de cette façon (même repli). Le nouveau texte est
+  ajouté à la fin du contenu de la page, ce qui peut changer l'ordre de lecture pour les
+  lecteurs d'écran. La copie de secours faite au premier enregistrement contient toujours
+  l'original.
 - **Les PDF chiffrés** (protégés par mot de passe) s'ouvrent après saisie du mot de passe ; on
   peut les lire et les imprimer, mais pas y enregistrer de modifications, car pdf-lib ne sait
   pas les réécrire.

@@ -42,6 +42,7 @@ export function exportInputFor(tab: Tab, model: DocModel = tab.model, options?: 
 
 function reportWarnings(warnings: string[]) {
   if (warnings.includes("chars")) toast("info", t("annot.unsupportedChars"), { timeout: 8000 });
+  if (warnings.includes("textKept")) toast("info", t("annot.textKept"), { timeout: 10000 });
 }
 
 function defaultDir(tab: Tab): string | null {

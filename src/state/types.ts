@@ -137,8 +137,14 @@ export interface TextAnnotation extends AnnotationBase {
   align: TextAlign;
   /** Couleur de fond (null : transparent). */
   background: string | null;
-  /** « Modifier du texte existant » : le fond masque le texte d'origine (superposition). */
+  /**
+   * « Modifier du texte existant » : à l'enregistrement, le texte d'origine situé sous la boîte est
+   * retiré du contenu de la page et remplacé par ce texte. Le fond ne sert qu'à l'aperçu (et de
+   * cache si le texte d'origine ne peut pas être retiré, par exemple sur un document numérisé).
+   */
   cover: boolean;
+  /** Texte modifié : réutiliser la police d'origine si elle contient les caractères (vrai par défaut). */
+  matchFont?: boolean;
 }
 
 export interface ImageAnnotation extends AnnotationBase {

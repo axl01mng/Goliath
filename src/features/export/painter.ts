@@ -11,7 +11,10 @@ import {
   PDFFont,
   PDFImage,
   PDFName,
+  PDFHexString,
+  PDFNumber,
   PDFOperator,
+  PDFOperatorNames,
   PDFPage,
   PDFRef,
   StandardFonts,
@@ -59,7 +62,9 @@ import { cloudRadius, NOTE_SIZE } from "../annotations/geometry";
 import { labelAnchor, MEASURE_FONT_SIZE, measureLabel } from "../annotations/measure";
 import { calloutLine, caretPath, cloudPath, markPath, markStrokeWidth, openArrowHead, polyPath, type PathSeg } from "../annotations/shapes";
 import { stampLayout } from "../annotations/stamps";
-import { boxLocalMatrix, rotatedBounds, type Matrix } from "./coords";
+import { applyMatrix, boxLocalMatrix, invert, multiply, rotatedBounds, type Matrix } from "./coords";
+import { codeOf, type FontInfo } from "./pdfFonts";
+import type { RegionResult } from "./textEdit";
 import { BASELINE_OFFSET, LINE_HEIGHT, TEXT_PADDING, sanitizeForCharset, wrapText } from "./text";
 
 export interface ResourceSink {
@@ -374,10 +379,42 @@ async function measureOps(a: MeasureAnnotation, res: DocResources, sink: Resourc
   return ops;
 }
 
-async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink): Promise<PDFOperator[]> {
-  const font = await res.font(a.font, a.bold, a.italic);
-  const { text, replaced } = sanitizeForCharset(a.text, res.charset(font));
-  if (replaced) res.warnings.add("chars");
+/** Police utilisée pour écrire un texte : police standard, ou police d'origine du document. */
+interface TextFont {
+  width(text: string, size: number): number;
+  /** Opérateurs qui écrivent le texte (choix de la police compris). */
+  show(text: string, size: number): PDFOperator[];
+}
+
+function standardTextFont(std: PDFFont, sink: ResourceSink): TextFont {
+  const name = sink.font(std.ref);
+  return {
+    width: (s, size) => std.widthOfTextAtSize(s, size),
+    show: (s, size) => [setFontAndSize(name, size), showText(std.encodeText(s))],
+  };
+}
+
+interface TextPaintOptions {
+  /** Police à utiliser à la place de la police standard. */
+  font?: TextFont;
+  /** Dessiner le fond de la boîte (vrai par défaut). */
+  background?: boolean;
+  /** Ligne de base de la première ligne et, pour un texte aligné à gauche, son début (repère de la boîte). */
+  anchor?: { x?: number; y: number };
+  /** Pas de retour à la ligne automatique (texte d'une ligne dans l'aperçu). */
+  noWrap?: boolean;
+}
+
+async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink, options: TextPaintOptions = {}): Promise<PDFOperator[]> {
+  let font = options.font;
+  let text = a.text;
+  if (!font) {
+    const std = await res.font(a.font, a.bold, a.italic);
+    const clean = sanitizeForCharset(a.text, res.charset(std));
+    if (clean.replaced) res.warnings.add("chars");
+    text = clean.text;
+    font = standardTextFont(std, sink);
+  }
   const ops: PDFOperator[] = [];
   // Trait de légende (dans l'espace de base, avant le repère de la boîte).
   if (a.callout) {
@@ -400,7 +437,7 @@ async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink)
     }
   }
   ops.push(concatTransformationMatrix(...boxLocalMatrix(a.rect, a.rotation)));
-  if (a.background) {
+  if (a.background && options.background !== false) {
     ops.push(setFillingRgbColor(...rgb(a.background)), rectangle(0, 0, a.rect.w, a.rect.h), fill());
   }
   if (a.border) {
@@ -408,24 +445,166 @@ async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink)
     ops.push(setStrokingRgbColor(...rgb(a.border)), setLineWidth(bw), setLineJoin(LineJoinStyle.Miter), rectangle(bw / 2, bw / 2, a.rect.w - bw, a.rect.h - bw), stroke());
   }
   const inner = Math.max(1, a.rect.w - 2 * TEXT_PADDING);
-  const lines = wrapText(text, inner, (s) => font.widthOfTextAtSize(s, a.size));
-  const fontName = sink.font(font.ref);
-  ops.push(beginText(), setFontAndSize(fontName, a.size), setFillingRgbColor(...rgb(a.color)));
+  const lines = options.noWrap
+    ? text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")
+    : wrapText(text, inner, (s) => font.width(s, a.size));
+  ops.push(beginText(), setFillingRgbColor(...rgb(a.color)));
   const lineHeight = a.size * LINE_HEIGHT;
   lines.forEach((line, i) => {
     if (!line) return;
-    const width = font.widthOfTextAtSize(line, a.size);
+    const width = font.width(line, a.size);
     const x =
       a.align === "center"
         ? (a.rect.w - width) / 2
         : a.align === "right"
           ? a.rect.w - TEXT_PADDING - width
-          : TEXT_PADDING;
-    const y = a.rect.h - TEXT_PADDING - i * lineHeight - BASELINE_OFFSET[a.font] * a.size;
-    ops.push(setTextMatrix(1, 0, 0, 1, x, y), showText(font.encodeText(line)));
+          : (options.anchor?.x ?? TEXT_PADDING);
+    const y = options.anchor
+      ? options.anchor.y - i * lineHeight
+      : a.rect.h - TEXT_PADDING - i * lineHeight - BASELINE_OFFSET[a.font] * a.size;
+    ops.push(setTextMatrix(1, 0, 0, 1, x, y), ...font.show(line, a.size));
   });
   ops.push(endText());
   return ops;
+}
+
+/** Avance d'une espace absente de la police d'origine (texte espacé par positionnement). */
+const SPACE_EM = 0.25;
+
+/**
+ * Police d'origine réutilisée pour un nouveau texte. Un caractère n'y est pris que s'il a un code
+ * et, pour une police en sous-ensemble, un glyphe déjà utilisé dans la page (donc présent dans la
+ * police incorporée) ; les autres viennent de la police standard la plus proche. S'il en manque
+ * plus d'un quart, tout le texte passe en police standard (renvoie null) plutôt qu'en mosaïque.
+ */
+function originalFont(info: FontInfo, text: string, used: Set<number> | undefined, std: PDFFont, res: DocResources, sink: ResourceSink): TextFont | null {
+  if (info.type3 || info.vertical || !info.supported) return null;
+  const chars = Array.from(text.replace(/[\r\n]/g, " ").replace(/\t/g, "    "));
+  const codes = new Map<string, Uint8Array | null>();
+  for (const ch of new Set(chars)) {
+    const bytes = info.encode(ch === "\u00a0" ? " " : ch);
+    codes.set(ch, bytes && (!info.subset || used?.has(codeOf(bytes))) ? bytes : null);
+  }
+  const visible = chars.filter((ch) => !/\s/.test(ch));
+  if (visible.length && visible.filter((ch) => !codes.get(ch)).length / visible.length > 0.25) return null;
+
+  const name = sink.font(info.ref ?? res.doc.context.register(info.dict));
+  const charset = res.charset(std);
+  const fallback = (ch: string) => {
+    const clean = sanitizeForCharset(ch, charset);
+    if (clean.replaced) res.warnings.add("chars");
+    return clean.text;
+  };
+  const blank = (ch: string) => /\s/.test(ch);
+  const advance = (ch: string, size: number) => {
+    const bytes = codes.get(ch);
+    if (bytes) return info.width(codeOf(bytes)) * size;
+    return blank(ch) ? SPACE_EM * size : std.widthOfTextAtSize(fallback(ch), size);
+  };
+  return {
+    width: (s, size) => Array.from(s).reduce((w, ch) => w + advance(ch, size), 0),
+    show(s, size) {
+      const ops: PDFOperator[] = [];
+      // Segments : police d'origine (espaces sans glyphe en décalages TJ) ou police standard.
+      let items: (PDFHexString | PDFNumber)[] = [];
+      let hex = "";
+      let std_ = "";
+      const flushOriginal = () => {
+        if (hex) items.push(PDFHexString.of(hex));
+        hex = "";
+        if (items.length) ops.push(setFontAndSize(name, size), PDFOperator.of(PDFOperatorNames.ShowTextAdjusted, [res.doc.context.obj(items)]));
+        items = [];
+      };
+      const flushStandard = () => {
+        if (std_) ops.push(setFontAndSize(sink.font(std.ref), size), showText(std.encodeText(std_)));
+        std_ = "";
+      };
+      for (const ch of Array.from(s)) {
+        const bytes = codes.get(ch);
+        if (bytes || blank(ch)) {
+          flushStandard();
+          if (bytes) {
+            for (const b of bytes) hex += b.toString(16).padStart(2, "0");
+          } else {
+            if (hex) items.push(PDFHexString.of(hex));
+            hex = "";
+            items.push(PDFNumber.of(-SPACE_EM * 1000));
+          }
+        } else {
+          flushOriginal();
+          std_ += fallback(ch);
+        }
+      }
+      flushOriginal();
+      flushStandard();
+      return ops;
+    },
+  };
+}
+
+export interface EditedTextInfo {
+  region: RegionResult;
+  used: Map<FontInfo, Set<number>>;
+}
+
+/** Zone (espace PDF de la page) dont le texte d'origine est remplacé par une annotation `cover`. */
+export function editedRegion(a: TextAnnotation, m: Matrix): Point[] {
+  const local = multiply(m, boxLocalMatrix(a.rect, a.rotation));
+  return [
+    { x: 0, y: 0 },
+    { x: a.rect.w, y: 0 },
+    { x: a.rect.w, y: a.rect.h },
+    { x: 0, y: a.rect.h },
+  ].map((p) => applyMatrix(local, p));
+}
+
+/**
+ * Nouveau texte d'une modification de texte existant, une fois l'ancien retiré de la page : même
+ * ligne de base, même taille et, si possible, même police que le texte d'origine. Si rien n'a pu
+ * être retiré, le fond de la boîte sert de cache, comme dans l'aperçu.
+ */
+export async function paintEditedText(a: TextAnnotation, m: Matrix, res: DocResources, sink: ResourceSink, info: EditedTextInfo): Promise<PDFOperator[]> {
+  const { glyphs, blocked } = info.region;
+  const covered = glyphs.length === 0 || blocked;
+  if (covered) res.warnings.add("textKept");
+
+  // Taille d'origine (médiane), tant que l'utilisateur ne l'a pas changée.
+  const sizes = glyphs.map((g) => g.size).sort((x, y) => x - y);
+  const original = sizes.length ? sizes[Math.floor(sizes.length / 2)] : null;
+  const size = original && Math.abs(original - a.size) < 0.3 ? original : a.size;
+  const text: TextAnnotation = { ...a, size };
+
+  // Ligne de base et début du texte d'origine, dans le repère de la boîte.
+  let anchor: TextPaintOptions["anchor"];
+  if (glyphs.length) {
+    const inv = invert(multiply(m, boxLocalMatrix(a.rect, a.rotation)));
+    const pts = glyphs.map((g) => {
+      const d = { x: inv[0] * g.dir.x + inv[2] * g.dir.y, y: inv[1] * g.dir.x + inv[3] * g.dir.y };
+      const len = Math.hypot(d.x, d.y) || 1;
+      return { p: applyMatrix(inv, g.origin), straight: d.x / len > 0.99 };
+    });
+    if (pts.every((q) => q.straight)) {
+      const top = Math.max(...pts.map((q) => q.p.y));
+      const first = pts.filter((q) => q.p.y > top - size * 0.3).reduce((best, q) => (q.p.x < best.p.x ? q : best));
+      if (first.p.y >= 0 && first.p.y <= a.rect.h && first.p.x >= -size && first.p.x <= a.rect.w) {
+        anchor = { y: first.p.y, x: a.align === "left" ? first.p.x : undefined };
+      }
+    }
+  }
+
+  // Police d'origine (la plus représentée parmi les glyphes retirés).
+  let font: TextFont | null = null;
+  if (a.matchFont !== false && glyphs.length && !covered) {
+    const counts = new Map<FontInfo, number>();
+    for (const g of glyphs) counts.set(g.font, (counts.get(g.font) ?? 0) + 1);
+    const dominant = [...counts].sort((x, y) => y[1] - x[1])[0][0];
+    font = originalFont(dominant, a.text, info.used.get(dominant), await res.font(a.font, a.bold, a.italic), res, sink);
+  }
+
+  const lineHeight = size * LINE_HEIGHT;
+  const noWrap = Math.floor((a.rect.h - 2 * TEXT_PADDING + 0.01) / lineHeight) <= 1;
+  const body = await textOps(text, res, sink, { font: font ?? undefined, background: covered, anchor, noWrap });
+  return [pushGraphicsState(), concatTransformationMatrix(...m), ...body, popGraphicsState()];
 }
 
 function noteIconOps(a: NoteAnnotation): PDFOperator[] {

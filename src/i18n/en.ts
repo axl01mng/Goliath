@@ -77,7 +77,7 @@ export const en: Record<MessageKey, string> = {
   "tool.hint.shape": "Drag on the page to draw the shape.",
   "tool.hint.text": "Click on the page to add text.",
   "tool.hint.editText":
-    "Click a piece of text or drag an area. Overlay: the original text is covered by a rectangle in the background color, and the new text is written on top. The original text remains in the file.",
+    "Click a piece of text or drag an area, then type the new text. When you save, the original text is removed from the file and replaced, in the original font if it has the characters.",
   "tool.noTextSelected": "No text selected on this page.",
   "tool.editLocked": "This document is encrypted: editing is disabled.",
 
@@ -104,8 +104,10 @@ export const en: Record<MessageKey, string> = {
   "props.duplicate": "Duplicate",
   "props.bringFront": "Bring to front",
   "props.empty": "Choose a tool or select an annotation to edit its properties.",
-  "props.overlayNote":
-    "Overlay: the original text is hidden, not removed. It is still present in the file (search, copy).",
+  "props.editTextNote":
+    "When you save, the original text under the box is removed from the file and replaced with this text, on the same line. The background is only used for the preview.",
+  "props.matchFont": "Original font when possible",
+  "props.matchFontHint": "Reuses the document's font when it has all the characters; otherwise, the font chosen above.",
   "props.font.helvetica": "Sans serif (Helvetica)",
   "props.font.times": "Serif (Times)",
   "props.font.courier": "Monospace (Courier)",
@@ -127,6 +129,8 @@ export const en: Record<MessageKey, string> = {
   "annot.notePlaceholder": "Write your note…",
   "annot.textPlaceholder": "Type your text…",
   "annot.resize": "Resize",
+  "annot.textKept":
+    "Some of the original text could not be removed from the file (scanned document or unsupported text): it stays hidden by the box background, as on screen.",
   "annot.unsupportedChars": "Some characters are not supported by the standard PDF fonts and were replaced with “?”.",
 
   "sidebar.label": "Sidebar",

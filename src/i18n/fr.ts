@@ -79,7 +79,7 @@ export const fr = {
   "tool.hint.shape": "Faites glisser sur la page pour tracer la forme.",
   "tool.hint.text": "Cliquez sur la page pour ajouter du texte.",
   "tool.hint.editText":
-    "Cliquez sur un texte ou tracez une zone. Superposition : le texte d'origine est masqué par un rectangle de la couleur du fond, puis le nouveau texte est écrit par-dessus. Le texte d'origine reste présent dans le fichier.",
+    "Cliquez sur un texte ou tracez une zone, puis tapez le nouveau texte. À l'enregistrement, le texte d'origine est retiré du fichier et remplacé, dans la police d'origine si elle contient les caractères.",
   "tool.noTextSelected": "Aucun texte sélectionné sur cette page.",
   "tool.editLocked": "Ce document est chiffré : la modification est désactivée.",
 
@@ -107,8 +107,10 @@ export const fr = {
   "props.duplicate": "Dupliquer",
   "props.bringFront": "Mettre au premier plan",
   "props.empty": "Choisissez un outil ou sélectionnez une annotation pour modifier ses propriétés.",
-  "props.overlayNote":
-    "Superposition : le texte d'origine est masqué, pas supprimé. Il reste présent dans le fichier (recherche, copie).",
+  "props.editTextNote":
+    "À l'enregistrement, le texte d'origine situé sous la boîte est retiré du fichier et remplacé par ce texte, sur la même ligne. Le fond ne sert qu'à l'aperçu.",
+  "props.matchFont": "Police d'origine si possible",
+  "props.matchFontHint": "Réutilise la police du document quand elle contient tous les caractères ; sinon, la police choisie ci-dessus.",
   "props.font.helvetica": "Sans empattement (Helvetica)",
   "props.font.times": "Avec empattement (Times)",
   "props.font.courier": "Chasse fixe (Courier)",
@@ -131,6 +133,8 @@ export const fr = {
   "annot.notePlaceholder": "Écrivez votre note…",
   "annot.textPlaceholder": "Tapez votre texte…",
   "annot.resize": "Redimensionner",
+  "annot.textKept":
+    "Une partie du texte d'origine n'a pas pu être retirée du fichier (document numérisé ou texte non pris en charge) : elle reste masquée par le fond de la boîte, comme à l'écran.",
   "annot.unsupportedChars": "Certains caractères ne sont pas pris en charge par les polices PDF standard et ont été remplacés par « ? ».",
 
   // Barre latérale
