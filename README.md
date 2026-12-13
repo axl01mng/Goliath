@@ -302,6 +302,16 @@ Sans signature, les installateurs fonctionnent, mais Windows SmartScreen et macO
 affichent un avertissement. La signature est facultative et s'active simplement en ajoutant les
 secrets ci-dessous.
 
+Ce que voit l'utilisateur d'une version non signée :
+
+- **Windows** : SmartScreen affiche « Windows a protégé votre ordinateur » ; cliquer sur
+  « Informations complémentaires », puis « Exécuter quand même ».
+- **macOS** : sans certificat, l'application reçoit une signature *ad hoc*
+  (`signingIdentity: "-"` dans `src-tauri/tauri.macos.conf.json`). Sans elle, macOS déclarerait
+  l'application « endommagée » sur les Mac Apple Silicon. Au premier lancement, macOS refuse de
+  l'ouvrir : aller dans Réglages Système > Confidentialité et sécurité, puis cliquer sur
+  « Ouvrir quand même ». Ce n'est demandé qu'une fois.
+
 ### Windows (certificat de signature de code)
 
 Il faut un certificat de signature de code (OV ou EV) délivré par une autorité reconnue. Pour la
