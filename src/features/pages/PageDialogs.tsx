@@ -1,4 +1,4 @@
-/** Fusionner plusieurs PDF, découper un PDF, extraire une sélection de pages. */
+/** Nouveau document, fusion de plusieurs PDF, découpage, extraction d'une sélection de pages. */
 import { ArrowDown, ArrowUp, FileText, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
@@ -10,8 +10,19 @@ import type { Annotation, DocModel, PageModel } from "../../state/types";
 import { Button, cx, Dialog, IconButton } from "../../components/ui";
 import { exportDocument, splitDocument } from "../export/client";
 import { backend } from "../system/backend";
-import { createTab, errorFor, importEdits, loadSource, type LoadedSource } from "../system/documents";
+import { createTab, errorFor, importEdits, loadSource, newDocument, type LoadedSource } from "../system/documents";
 import { exportInputFor } from "../system/save";
+import {
+  clampPageCount,
+  DEFAULT_NEW_DOCUMENT,
+  MAX_NEW_PAGES,
+  PAPER_FORMATS,
+  paperSize,
+  sizeInMillimetres,
+  type NewDocumentOptions,
+  type Orientation,
+  type PaperFormat,
+} from "./newDocument";
 import { insertPages, pagesFromSource, subsetModel } from "./pageOps";
 import { chunkPages, flattenGroups, formatPageRanges, parsePageRanges } from "./pageRanges";
 
@@ -360,6 +371,106 @@ export function ExtractDialog() {
           {t("extract.useSelection", { n: selectedIndices.length })}
         </Button>
       )}
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Nouveau document
+// ---------------------------------------------------------------------------------------------
+
+/** Derniers réglages utilisés, repris à la prochaine ouverture du dialogue. */
+let lastNewDocument: NewDocumentOptions = DEFAULT_NEW_DOCUMENT;
+
+export function NewDocumentDialog() {
+  const t = useT();
+  const close = useApp((s) => s.closeDialog);
+  const [format, setFormat] = useState<PaperFormat>(lastNewDocument.format);
+  const [orientation, setOrientation] = useState<Orientation>(lastNewDocument.orientation);
+  const [pagesText, setPagesText] = useState(String(lastNewDocument.pages));
+  const pages = clampPageCount(Number(pagesText));
+  const valid = /^\s*\d+\s*$/.test(pagesText) && Number(pagesText) >= 1 && Number(pagesText) <= MAX_NEW_PAGES;
+  const size = sizeInMillimetres(paperSize(format, orientation));
+
+  const create = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!valid) return;
+    lastNewDocument = { format, orientation, pages };
+    close();
+    newDocument(lastNewDocument);
+  };
+
+  const field = "h-8 rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-2 text-[13px]";
+  return (
+    <Dialog
+      title={t("newDoc.title")}
+      onClose={close}
+      footer={
+        <>
+          <Button onClick={close}>{t("common.cancel")}</Button>
+          <Button variant="primary" type="submit" form="new-document-form" disabled={!valid}>
+            {t("newDoc.create")}
+          </Button>
+        </>
+      }
+    >
+      <form id="new-document-form" onSubmit={create} className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="new-doc-format" className="font-medium">
+            {t("newDoc.format")}
+          </label>
+          <select id="new-doc-format" autoFocus className={cx(field, "w-56")} value={format} onChange={(e) => setFormat(e.target.value as PaperFormat)}>
+            {PAPER_FORMATS.map((f) => (
+              <option key={f} value={f}>
+                {t(`newDoc.format.${f}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <fieldset className="flex items-center justify-between gap-4">
+          <legend className="float-left font-medium">{t("newDoc.orientation")}</legend>
+          <div className="flex gap-2">
+            {(["portrait", "landscape"] as const).map((o) => (
+              <label
+                key={o}
+                className={cx(
+                  "flex h-14 w-[6.75rem] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border text-[12px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500",
+                  orientation === o ? "border-accent-600 bg-accent-600/10 text-accent-700 dark:text-accent-300" : "border-[var(--panel-border)]",
+                )}
+              >
+                <input type="radio" name="new-doc-orientation" value={o} checked={orientation === o} onChange={() => setOrientation(o)} className="sr-only" />
+                <span aria-hidden="true" className={cx("rounded-[2px] border-[1.5px] border-current", o === "portrait" ? "h-5 w-3.5" : "h-3.5 w-5")} />
+                {t(`newDoc.${o}`)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="new-doc-pages" className="font-medium">
+            {t("newDoc.pages")}
+          </label>
+          <input
+            id="new-doc-pages"
+            type="number"
+            min={1}
+            max={MAX_NEW_PAGES}
+            value={pagesText}
+            aria-invalid={!valid}
+            aria-describedby="new-doc-summary"
+            onChange={(e) => setPagesText(e.target.value)}
+            className={cx(field, "w-24 text-right")}
+          />
+        </div>
+
+        <p id="new-doc-summary" className={cx("text-[12.5px]", valid ? "text-[var(--text-muted)]" : "text-red-600")}>
+          {valid
+            ? t("newDoc.summary", { n: pages, w: size.w, h: size.h })
+            : t("newDoc.invalidPages", { max: MAX_NEW_PAGES })}
+        </p>
+        <p className="rounded-md bg-[var(--app-bg)] px-3 py-2 text-[12.5px] text-[var(--text-muted)]">{t("newDoc.hint")}</p>
+      </form>
     </Dialog>
   );
 }

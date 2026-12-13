@@ -6,6 +6,7 @@ export const fr = {
 
   // Accueil
   "welcome.open": "Ouvrir un PDF",
+  "welcome.new": "Nouveau document",
   "welcome.drop": "ou glissez-déposez un fichier PDF ici",
   "welcome.recent": "Fichiers récents",
   "welcome.noRecent": "Aucun fichier récent pour l'instant.",
@@ -235,6 +236,22 @@ export const fr = {
   "split.choose": "Choisir le dossier et découper…",
   "split.done": "{n} fichier(s) créé(s) dans {folder}",
   "split.invalidRanges": "Plages invalides. Utilisez des numéros entre 1 et {n}, par exemple « 1-3, 5 ».",
+  "newDoc.title": "Nouveau document",
+  "newDoc.menu": "Nouveau document…",
+  "newDoc.format": "Format",
+  "newDoc.format.a4": "A4 (210 × 297 mm)",
+  "newDoc.format.a5": "A5 (148 × 210 mm)",
+  "newDoc.format.a3": "A3 (297 × 420 mm)",
+  "newDoc.format.letter": "Lettre US (8,5 × 11 po)",
+  "newDoc.format.legal": "Légal US (8,5 × 14 po)",
+  "newDoc.orientation": "Orientation",
+  "newDoc.portrait": "Portrait",
+  "newDoc.landscape": "Paysage",
+  "newDoc.pages": "Nombre de pages",
+  "newDoc.summary": "{n} page(s) vierge(s) de {w} × {h} mm.",
+  "newDoc.invalidPages": "Indiquez un nombre de pages entre 1 et {max}.",
+  "newDoc.hint": "Ajoutez ensuite du texte, des images, des formes ou une signature avec la barre d'outils, puis enregistrez le document.",
+  "newDoc.create": "Créer",
 
   // Extraction
   "extract.title": "Extraire des pages",

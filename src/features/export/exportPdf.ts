@@ -384,6 +384,8 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
   }
 
   collectGarbage(doc);
+  // Document créé dans Goliath (sans fichier source) : Goliath en est aussi le créateur.
+  if (!input.baseKey) doc.setCreator("Goliath");
   doc.setProducer("Goliath");
   doc.setModificationDate(new Date());
 

@@ -132,6 +132,9 @@ function ZoomSelect({ zoom, fit }: { zoom: number; fit: "width" | "page" | null 
   );
 }
 
+/** Commandes du menu « Plus » précédées d'un séparateur. */
+const SEPARATED = new Set(["rotate_ccw", "merge", "save_as"]);
+
 function MoreMenu() {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -145,6 +148,7 @@ function MoreMenu() {
     return () => window.removeEventListener("pointerdown", close);
   }, [open]);
   const items: [string, MessageKey][] = [
+    ["new_document", "newDoc.menu"],
     ["rotate_ccw", "sidebar.rotateLeft"],
     ["rotate_cw", "sidebar.rotateRight"],
     ["insert_blank", "sidebar.insertBlank"],
@@ -185,7 +189,7 @@ function MoreMenu() {
               type="button"
               role="menuitem"
               autoFocus={i === 0}
-              className={cx("flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-black/5 focus:bg-black/5 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/10", (i === 5 || i === 8) && "mt-1 border-t border-[var(--panel-border)] pt-2")}
+              className={cx("flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-black/5 focus:bg-black/5 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/10", SEPARATED.has(command) && "mt-1 border-t border-[var(--panel-border)] pt-2")}
               onClick={() => {
                 setOpen(false);
                 runCommand(command);

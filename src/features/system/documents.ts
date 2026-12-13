@@ -10,6 +10,7 @@ import { getTab, isDirty, toast, useApp } from "../../state/store";
 import type { Annotation, DocModel, PageModel, Tab, TabError, ViewState } from "../../state/types";
 import { stripEdits } from "../export/client";
 import { GOLIATH_ATTACHMENT, type ImportedEdits } from "../export/goliathData";
+import { blankModel, untitledTitle, type NewDocumentOptions } from "../pages/newDocument";
 import { pagesFromSource, type SourcePageInfo } from "../pages/pageOps";
 import { PdfInvalidError, PdfPasswordError, isEncrypted, loadPdf, type PDFDocumentProxy } from "../viewer/pdfjs";
 import { backend, BackendError } from "./backend";
@@ -242,6 +243,19 @@ export async function openBytes(bytes: Uint8Array, title: string, filePath: stri
   const tab = createTab({ title, filePath });
   useApp.getState().addTab(tab);
   await finishLoading(tab.id, bytes, filePath);
+  return tab.id;
+}
+
+/**
+ * Crée un document vierge dans un nouvel onglet. Il n'a pas encore de fichier : le premier
+ * enregistrement demande où l'écrire. Tant qu'il n'est pas modifié, il se ferme sans question.
+ */
+export function newDocument(options: NewDocumentOptions): string {
+  const app = useApp.getState();
+  const model = blankModel(options);
+  const title = untitledTitle(t("save.untitled"), app.tabs.map((tab) => tab.title));
+  const tab = createTab({ title, status: "ready", model, savedModel: model });
+  app.addTab(tab);
   return tab.id;
 }
 

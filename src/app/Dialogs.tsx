@@ -10,7 +10,7 @@ import { usePrefs, type ThemePref, type ZoomPref } from "../state/prefs";
 import { getTab, isDirty, useApp, type DialogState } from "../state/store";
 import { Button, Dialog, Logo } from "../components/ui";
 import { SignatureDialog } from "../features/annotations/SignatureDialog";
-import { ExtractDialog, MergeDialog, SplitDialog } from "../features/pages/PageDialogs";
+import { ExtractDialog, MergeDialog, NewDocumentDialog, SplitDialog } from "../features/pages/PageDialogs";
 import { restoreSession } from "../features/system/autosave";
 import { backend, type AppPaths } from "../features/system/backend";
 import { discardTab } from "../features/system/documents";
@@ -484,6 +484,8 @@ export function DialogHost() {
       return <AboutDialog />;
     case "shortcuts":
       return <ShortcutsDialog />;
+    case "newDocument":
+      return <NewDocumentDialog />;
     case "merge":
       return <MergeDialog />;
     case "split":

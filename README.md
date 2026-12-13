@@ -35,6 +35,13 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - Sélection et copie du texte.
 - Mode présentation plein écran (F5).
 
+**Création**
+- Nouveau document (Ctrl+N, Fichier > Nouveau document… ou bouton de l'écran d'accueil) : pages
+  vierges au format A4, A5, A3, Lettre US ou Légal US, en portrait ou en paysage, de 1 à
+  500 pages. On y ajoute ensuite du texte, des images, des formes ou une signature avec les outils
+  d'édition, puis on l'enregistre ; le premier enregistrement demande où écrire le fichier.
+- Un document neuf qui n'a pas été modifié se ferme sans confirmation.
+
 **Édition**
 - Annotations : surlignage, soulignement, barré, notes, dessin à main levée, rectangle, ellipse,
   flèche.

@@ -1,4 +1,4 @@
-import { Combine, FileText, FolderOpen, Keyboard, X } from "lucide-react";
+import { Combine, FilePlus, FileText, FolderOpen, Keyboard, X } from "lucide-react";
 import { useT, formatDate } from "../i18n";
 import { usePrefs } from "../state/prefs";
 import { Button, Logo } from "../components/ui";
@@ -24,6 +24,10 @@ export function WelcomeScreen() {
           <Button variant="primary" className="h-10 px-5 text-[14px]" onClick={() => void openWithDialog()} autoFocus title={shortcutLabel("open")}>
             <FolderOpen size={17} aria-hidden="true" />
             {t("welcome.open")}
+          </Button>
+          <Button className="h-10 px-4" onClick={() => runCommand("new_document")} title={shortcutLabel("new_document")}>
+            <FilePlus size={16} aria-hidden="true" />
+            {t("welcome.new")}
           </Button>
           <Button className="h-10 px-4" onClick={() => runCommand("merge")}>
             <Combine size={16} aria-hidden="true" />

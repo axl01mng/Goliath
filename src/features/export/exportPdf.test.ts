@@ -1,6 +1,7 @@
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { Annotation, DocModel, Rotation } from "../../state/types";
+import { blankModel } from "../pages/newDocument";
 import { deletePages, duplicatePages, insertBlankPage, movePages, rotatePages, subsetModel } from "../pages/pageOps";
 import {
   makeFormPdf,
@@ -192,6 +193,41 @@ describe("exportPdf — pages", () => {
     expect(await pageTexts(files[0])).toEqual(["Page 1", "Page 2"]);
     expect(await pageTexts(files[1])).toEqual(["Page 3"]);
     expect(await pageTexts(files[2])).toEqual(["Page 4", "Page 5"]);
+  });
+});
+
+describe("exportPdf — nouveau document", () => {
+  it("crée un PDF à partir de pages vierges, sans fichier source", async () => {
+    const base = blankModel({ format: "a4", orientation: "portrait", pages: 2 });
+    const model = { ...base, annotations: sampleAnnotations(base.pages[1].id) };
+    const { bytes, warnings } = await exportPdf(input({}, model, { options: { flatten: true } }));
+    expect(warnings).toEqual([]);
+
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    expect(doc.getPageCount()).toBe(2);
+    for (const page of doc.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.28, 2);
+      expect(page.getHeight()).toBeCloseTo(841.89, 2);
+    }
+    expect(doc.getProducer()).toBe("Goliath");
+    expect(doc.getCreator()).toBe("Goliath");
+    expect(doc.getCreationDate()).toBeInstanceOf(Date);
+    const texts = await pageTexts(bytes);
+    expect(texts[0]).toBe("");
+    expect(texts[1]).toContain("Texte ajouté");
+  });
+
+  it("garde les annotations modifiables d'un document créé et les retrouve à la réouverture", async () => {
+    const base = blankModel({ format: "letter", orientation: "landscape", pages: 1 });
+    const annotations = sampleAnnotations(base.pages[0].id);
+    const { bytes } = await exportPdf(input({}, { ...base, annotations }));
+
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPage(0).getSize()).toEqual({ width: 792, height: 612 });
+    const stripped = await stripGoliathEdits(bytes);
+    expect(stripped).not.toBeNull();
+    expect(stripped!.edits.annotations.map((a) => a.id).sort()).toEqual(annotations.map((a) => a.id).sort());
+    expect(stripped!.edits.annotations.every((a) => a.pageIndex === 0)).toBe(true);
   });
 });
 

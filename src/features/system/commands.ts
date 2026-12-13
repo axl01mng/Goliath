@@ -150,6 +150,7 @@ export async function togglePresentation(force?: boolean) {
 }
 
 const handlers: Record<string, () => void | Promise<void>> = {
+  new_document: () => useApp.getState().openDialog({ type: "newDocument" }),
   new_window: () => backend.newWindow(),
   open: () => openWithDialog(),
   save: () => {

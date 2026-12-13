@@ -38,6 +38,7 @@ export function setToolStyle(tool: Tool, patch: Partial<ToolStyle>) {
 
 export type DialogState =
   | { type: "prefs" }
+  | { type: "newDocument" }
   | { type: "about" }
   | { type: "shortcuts" }
   | { type: "merge" }

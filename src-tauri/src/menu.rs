@@ -34,6 +34,7 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "about" => tr!("À propos de Goliath", "About Goliath"),
         "preferences" => tr!("Préférences…", "Preferences…"),
         "quit" => tr!("Quitter Goliath", "Quit Goliath"),
+        "new_document" => tr!("Nouveau document…", "New Document…"),
         "new_window" => tr!("Nouvelle fenêtre", "New Window"),
         "open" => tr!("Ouvrir…", "Open…"),
         "save" => tr!("Enregistrer", "Save"),
@@ -101,7 +102,8 @@ pub fn label(lang: &str, key: &str) -> &'static str {
 /// Raccourcis natifs : Ctrl sur Windows, Cmd sur macOS, avec les conventions de chaque système.
 pub fn accelerator(key: &str) -> Option<&'static str> {
     Some(match key {
-        "new_window" => "CmdOrCtrl+N",
+        "new_document" => "CmdOrCtrl+N",
+        "new_window" => "CmdOrCtrl+Shift+N",
         "open" => "CmdOrCtrl+O",
         "save" => "CmdOrCtrl+S",
         "save_as" => "CmdOrCtrl+Shift+S",
@@ -181,6 +183,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let file_menu = {
         let mut b = SubmenuBuilder::new(app, label(lang, "menu_file"))
+            .item(&it("new_document")?)
             .item(&it("new_window")?)
             .item(&it("open")?)
             .item(&recent_menu)
