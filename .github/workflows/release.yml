@@ -1,0 +1,165 @@
+# Publication d'une version : poussez un tag « vX.Y.Z » (même numéro que la version de
+# src-tauri/tauri.conf.json et package.json). Le workflow crée un brouillon de release GitHub
+# et y dépose :
+#   - Goliath.msi et Goliath.exe (NSIS) pour Windows ;
+#   - Goliath.dmg universel (Intel + Apple Silicon) pour macOS ;
+#   - les fichiers de mise à jour automatique (latest.json et signatures), si la clé de
+#     signature des mises à jour est configurée.
+# Relisez le brouillon puis publiez-le : les applications installées verront la mise à jour.
+#
+# Secrets et variables du dépôt (tous facultatifs, voir le README) :
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (secrets)
+#   TAURI_UPDATER_PUBKEY (variable) : clé publique correspondante
+#   WINDOWS_CERTIFICATE (PFX en base64), WINDOWS_CERTIFICATE_PASSWORD (secrets)
+#   APPLE_CERTIFICATE (P12 en base64), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD (mot de passe d'application), APPLE_TEAM_ID (secrets)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.result }}
+    steps:
+      - id: create
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const tag = context.ref.replace("refs/tags/", "");
+            const { data } = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              name: `Goliath ${tag}`,
+              body: [
+                "Goliath — vos PDF, sans limites.",
+                "",
+                "- Windows : **Goliath.msi** (installation pour tous les utilisateurs) ou **Goliath.exe** (installation pour l'utilisateur courant).",
+                "- macOS (Intel et Apple Silicon) : **Goliath.dmg**.",
+              ].join("\n"),
+              draft: true,
+              prerelease: tag.includes("-"),
+            });
+            return data.id;
+
+  build:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: "--bundles msi,nsis"
+            target: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin --bundles app,dmg"
+            target: universal-apple-darwin
+    runs-on: ${{ matrix.platform }}
+    env:
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && vars.TAURI_UPDATER_PUBKEY != '' }}
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      # Mises à jour automatiques : clé publique et adresse de latest.json (cette release).
+      - name: Configuration des mises à jour
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        env:
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const conf = {
+              bundle: { createUpdaterArtifacts: true },
+              plugins: { updater: {
+                pubkey: process.env.PUBKEY,
+                endpoints: [`https://github.com/${process.env.GITHUB_REPOSITORY}/releases/latest/download/latest.json`],
+              } },
+            };
+            fs.writeFileSync("src-tauri/tauri.updater.conf.json", JSON.stringify(conf, null, 2));
+          '
+          echo "UPDATER_ARGS=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_ENV"
+
+      # Signature Authenticode (Windows) avec un certificat PFX.
+      - name: Certificat de signature Windows
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP "goliath-cert.pfx"
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $path
+          $conf = @{ bundle = @{ windows = @{
+            certificateThumbprint = $cert.Thumbprint
+            digestAlgorithm = "sha256"
+            timestampUrl = "http://timestamp.digicert.com"
+          } } } | ConvertTo-Json -Depth 5
+          Set-Content -Path src-tauri/tauri.signing.conf.json -Value $conf
+          "SIGNING_ARGS=--config src-tauri/tauri.signing.conf.json" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build et envoi des installateurs
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Signature et notarisation Apple (ignorées si les secrets sont absents).
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: ${{ matrix.args }} ${{ env.UPDATER_ARGS }} ${{ env.SIGNING_ARGS }}
+          includeUpdaterJson: ${{ env.HAS_UPDATER_KEY == 'true' }}
+          updaterJsonPreferNsis: true
+
+      # Copies sous des noms stables : Goliath.msi, Goliath.exe, Goliath.dmg.
+      - name: Installateurs Goliath.msi / Goliath.exe / Goliath.dmg
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          node scripts/collect-installers.mjs ${{ matrix.target }}
+          for file in dist-installers/*; do
+            name=$(basename "$file")
+            gh api --method POST \
+              -H "Content-Type: application/octet-stream" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+              --input "$file" > /dev/null
+            echo "Envoyé : $name"
+          done

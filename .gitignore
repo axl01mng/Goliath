@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-installers/
+public/pdfjs/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+*.local
+coverage/
+# Fichiers générés par la CI (configuration de mise à jour et de signature)
+src-tauri/tauri.updater.conf.json
+src-tauri/tauri.signing.conf.json

@@ -1,0 +1,48 @@
+# Vérifications à chaque push et pull request : types, tests unitaires (Vitest), build de
+# l'interface et tests Rust des commandes de fichiers, sous Windows et macOS.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Vérification des types
+        run: npm run typecheck
+
+      - name: Tests unitaires (export, pages, historique…)
+        run: npm test
+
+      - name: Build de l'interface
+        run: npm run build
+
+      - name: Tests Rust (commandes de fichiers)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace

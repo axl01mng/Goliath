@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-pdf-in-folder"
+description = "Enables the write_pdf_in_folder command without any pre-configured scope."
+commands.allow = ["write_pdf_in_folder"]
+
+[[permission]]
+identifier = "deny-write-pdf-in-folder"
+description = "Denies the write_pdf_in_folder command without any pre-configured scope."
+commands.deny = ["write_pdf_in_folder"]

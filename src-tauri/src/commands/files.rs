@@ -1,0 +1,247 @@
+//! Commandes fichiers : boîtes de dialogue natives, lecture et écriture des PDF.
+
+use crate::menu::refresh_menu;
+use crate::scope::{allow_dir, allow_file, ensure_allowed};
+use crate::state::AppState;
+use goliath_core::io::{self as core_io, FileInfo};
+use goliath_core::names::{sanitize_file_name, unique_path};
+use goliath_core::pdf::{has_pdf_extension, looks_like_pdf};
+use goliath_core::{CoreError, ErrorCode};
+use percent_encoding::percent_decode_str;
+use std::path::{Path, PathBuf};
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+pub type CmdResult<T> = Result<T, CoreError>;
+
+fn header(request: &Request<'_>, name: &str) -> CmdResult<String> {
+    let raw = request
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| CoreError::new(ErrorCode::Io, format!("En-tête manquant : {name}")))?;
+    Ok(percent_decode_str(raw).decode_utf8_lossy().into_owned())
+}
+
+fn raw_body<'a>(request: &'a Request<'_>) -> CmdResult<&'a [u8]> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes),
+        _ => Err(CoreError::new(ErrorCode::Io, "Données binaires attendues")),
+    }
+}
+
+fn pdf_filter_name(lang: &str) -> &'static str {
+    if lang.starts_with("en") { "PDF documents" } else { "Documents PDF" }
+}
+
+fn to_string(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// Ajoute un fichier ouvert à la liste des récents et met le menu à jour.
+pub fn remember_recent<R: Runtime>(app: &AppHandle<R>, path: &Path) {
+    let state = app.state::<AppState>();
+    {
+        let mut recent = state.recent.lock().unwrap();
+        recent.push(path);
+        if let Err(err) = recent.save(&state.paths.recent_file) {
+            log::warn!("Fichiers récents non enregistrés : {err}");
+        }
+    }
+    refresh_menu(app);
+    let _ = tauri::Emitter::emit(app, "recent-changed", ());
+}
+
+#[tauri::command]
+pub async fn open_pdf_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    multiple: bool,
+    title: Option<String>,
+) -> CmdResult<Vec<String>> {
+    let mut dialog = app
+        .dialog()
+        .file()
+        .add_filter(pdf_filter_name(&state.language()), &["pdf", "PDF"])
+        .set_parent(&window);
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    let picked = if multiple {
+        dialog.blocking_pick_files().unwrap_or_default()
+    } else {
+        dialog.blocking_pick_file().into_iter().collect()
+    };
+    let mut paths = Vec::new();
+    for file in picked {
+        if let Ok(path) = file.into_path() {
+            allow_file(&app, &path);
+            paths.push(to_string(&path));
+        }
+    }
+    Ok(paths)
+}
+
+#[tauri::command]
+pub async fn save_pdf_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    default_name: String,
+    default_dir: Option<String>,
+    title: Option<String>,
+) -> CmdResult<Option<String>> {
+    let mut dialog = app
+        .dialog()
+        .file()
+        .add_filter(pdf_filter_name(&state.language()), &["pdf"])
+        .set_file_name(sanitize_file_name(&default_name))
+        .set_can_create_directories(true)
+        .set_parent(&window);
+    if let Some(dir) = default_dir.filter(|d| Path::new(d).is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
+    let mut path = file
+        .into_path()
+        .map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
+    if !has_pdf_extension(&path) {
+        let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+        name.push(".pdf");
+        path.set_file_name(name);
+    }
+    allow_file(&app, &path);
+    Ok(Some(to_string(&path)))
+}
+
+#[tauri::command]
+pub async fn pick_folder_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    title: Option<String>,
+    default_dir: Option<String>,
+) -> CmdResult<Option<String>> {
+    let mut dialog = app.dialog().file().set_can_create_directories(true).set_parent(&window);
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    if let Some(dir) = default_dir.filter(|d| Path::new(d).is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(folder) = dialog.blocking_pick_folder() else { return Ok(None) };
+    let path = folder.into_path().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
+    allow_dir(&app, &path);
+    Ok(Some(to_string(&path)))
+}
+
+#[tauri::command]
+pub async fn pick_image_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    title: Option<String>,
+) -> CmdResult<Option<String>> {
+    let mut dialog = app
+        .dialog()
+        .file()
+        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp", "PNG", "JPG", "JPEG"])
+        .set_parent(&window);
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    let Some(file) = dialog.blocking_pick_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
+    allow_file(&app, &path);
+    Ok(Some(to_string(&path)))
+}
+
+/// Lit un PDF choisi par l'utilisateur. Le contenu est renvoyé en binaire (sans JSON).
+#[tauri::command]
+pub async fn read_pdf<R: Runtime>(app: AppHandle<R>, path: String, remember: Option<bool>) -> CmdResult<Response> {
+    let path = PathBuf::from(path);
+    ensure_allowed(&app, &path)?;
+    let bytes = tauri::async_runtime::spawn_blocking({
+        let path = path.clone();
+        move || core_io::read_pdf(&path)
+    })
+    .await
+    .map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))??;
+    if remember.unwrap_or(true) {
+        remember_recent(&app, &path);
+    }
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn read_image<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<Response> {
+    let path = PathBuf::from(path);
+    ensure_allowed(&app, &path)?;
+    let bytes = core_io::read_bytes(&path)?;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn file_info<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult<FileInfo> {
+    let path = PathBuf::from(path);
+    ensure_allowed(&app, &path)?;
+    core_io::file_info(&path)
+}
+
+/// Enregistre un PDF. Corps : octets du PDF. En-tête `x-goliath-path` : chemin (encodé URL).
+#[tauri::command]
+pub async fn save_pdf<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> CmdResult<FileInfo> {
+    let path = PathBuf::from(header(&request, "x-goliath-path")?);
+    let bytes = raw_body(&request)?;
+    ensure_allowed(&app, &path)?;
+    if !looks_like_pdf(bytes) {
+        return Err(CoreError::new(ErrorCode::NotPdf, "Le contenu à enregistrer n'est pas un PDF"));
+    }
+    core_io::atomic_write(&path, bytes)?;
+    allow_file(&app, &path);
+    remember_recent(&app, &path);
+    core_io::file_info(&path)
+}
+
+/// Écrit un PDF dans un dossier choisi par l'utilisateur (découpage). Renvoie le chemin créé.
+#[tauri::command]
+pub async fn write_pdf_in_folder<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> CmdResult<String> {
+    let dir = PathBuf::from(header(&request, "x-goliath-dir")?);
+    let name = sanitize_file_name(&header(&request, "x-goliath-name")?);
+    let bytes = raw_body(&request)?;
+    if !dir.is_dir() {
+        return Err(CoreError::new(ErrorCode::NotFound, "Dossier introuvable"));
+    }
+    let target = unique_path(&dir, &name);
+    ensure_allowed(&app, &target)?;
+    if !looks_like_pdf(bytes) {
+        return Err(CoreError::new(ErrorCode::NotPdf, "Le contenu à enregistrer n'est pas un PDF"));
+    }
+    core_io::atomic_write(&target, bytes)?;
+    allow_file(&app, &target);
+    Ok(to_string(&target))
+}
+
+/// Crée une copie de secours du fichier d'origine avant sa première modification.
+#[tauri::command]
+pub async fn backup_file<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    path: String,
+    utc_offset_minutes: Option<i32>,
+) -> CmdResult<String> {
+    let path = PathBuf::from(path);
+    ensure_allowed(&app, &path)?;
+    let backup = core_io::create_backup(&path, &state.paths.backups_dir, utc_offset_minutes.unwrap_or(0))?;
+    Ok(to_string(&backup))
+}
+
+/// Renvoie (et vide) la liste des fichiers reçus au lancement ou par une autre instance.
+#[tauri::command]
+pub fn take_launch_files(state: State<'_, AppState>) -> Vec<String> {
+    let mut pending = state.pending_files.lock().unwrap();
+    pending.drain(..).map(|p| to_string(&p)).collect()
+}

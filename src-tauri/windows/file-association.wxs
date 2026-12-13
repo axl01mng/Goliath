@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Association des fichiers PDF pour l'installateur MSI (installation pour tous les utilisateurs).
+
+  Goliath est proposé dans « Ouvrir avec » et déclaré dans Paramètres > Applications par défaut,
+  sans remplacer le lecteur PDF existant : sous Windows, ce choix revient à l'utilisateur.
+  On n'écrit donc jamais la valeur par défaut de Software\Classes\.pdf.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="GoliathPdfAssociation" Guid="DFD78016-3255-49EC-A7A7-FC7A66135B47">
+        <!-- Type de document « Goliath.pdf » : icône et commande d'ouverture. -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\Goliath.pdf">
+          <RegistryValue Type="string" Value="Document PDF" KeyPath="yes" />
+          <RegistryValue Name="FriendlyTypeName" Type="string" Value="Document PDF" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="[INSTALLDIR]Goliath.exe,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]Goliath.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <!-- Proposé dans « Ouvrir avec » pour les fichiers .pdf. -->
+        <RegistryValue Root="HKLM" Key="Software\Classes\.pdf\OpenWithProgids" Name="Goliath.pdf" Type="string" Value="" />
+
+        <!-- Nom affiché et types pris en charge par l'exécutable. -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\Goliath.exe">
+          <RegistryValue Name="FriendlyAppName" Type="string" Value="Goliath" />
+          <RegistryKey Key="SupportedTypes">
+            <RegistryValue Name=".pdf" Type="string" Value="" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]Goliath.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <!-- Déclaration dans Paramètres > Applications par défaut. -->
+        <RegistryKey Root="HKLM" Key="Software\Goliath\Capabilities">
+          <RegistryValue Name="ApplicationName" Type="string" Value="Goliath" />
+          <RegistryValue Name="ApplicationDescription" Type="string" Value="Goliath — vos PDF, sans limites." />
+          <RegistryValue Name="ApplicationIcon" Type="string" Value="[INSTALLDIR]Goliath.exe,0" />
+          <RegistryKey Key="FileAssociations">
+            <RegistryValue Name=".pdf" Type="string" Value="Goliath.pdf" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Goliath" Type="string" Value="Software\Goliath\Capabilities" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

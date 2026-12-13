@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF",
+        "description": "Document PDF",
+        "mimeType": "application/pdf",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

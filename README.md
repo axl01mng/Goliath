@@ -1,0 +1,449 @@
+# Goliath
+
+**Goliath — vos PDF, sans limites.**
+
+Goliath est un lecteur et éditeur de PDF de bureau pour Windows et macOS. Il fonctionne
+entièrement hors ligne : on ouvre un PDF depuis l'ordinateur, on le lit, on le modifie et on
+l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
+
+## Sommaire
+
+- [Fonctionnalités](#fonctionnalités)
+- [Confidentialité et sécurité](#confidentialité-et-sécurité)
+- [Prérequis](#prérequis)
+- [Installation](#installation)
+- [Développement](#développement)
+- [Tests](#tests)
+- [Construire les installateurs](#construire-les-installateurs)
+- [Icônes](#icônes)
+- [Mises à jour automatiques](#mises-à-jour-automatiques)
+- [Intégration continue et publication](#intégration-continue-et-publication)
+- [Signature du code](#signature-du-code)
+- [Goliath comme application PDF par défaut](#goliath-comme-application-pdf-par-défaut)
+- [Données de l'application](#données-de-lapplication)
+- [Organisation du code](#organisation-du-code)
+- [Limites connues](#limites-connues)
+
+## Fonctionnalités
+
+**Lecture**
+- Défilement continu, rendu progressif dans un Web Worker ; les pages hors de l'écran sont
+  libérées, ce qui garde la lecture fluide sur des documents de plusieurs centaines de pages.
+- Miniatures et sommaire (signets du PDF).
+- Zoom : ajuster à la largeur, à la page, de 25 à 400 %, Ctrl + molette ; aller à une page.
+- Recherche plein texte (insensible aux accents) avec surlignage des résultats.
+- Sélection et copie du texte.
+- Mode présentation plein écran (F5).
+
+**Édition**
+- Annotations : surlignage, soulignement, barré, notes, dessin à main levée, rectangle, ellipse,
+  flèche.
+- Texte libre (police, taille, couleur), déplaçable et redimensionnable.
+- Images et signatures (dessinées ou importées), avec signatures enregistrées pour les réutiliser.
+- « Modifier le texte existant » : la nouvelle version du texte est posée **en surimpression** sur
+  l'ancienne (un cache de la couleur du fond, puis le nouveau texte). Le texte d'origine reste dans
+  le fichier ; l'interface l'indique.
+- Remplissage des formulaires (AcroForm).
+- Pages : réordonner (glisser-déposer), pivoter, supprimer, dupliquer, insérer une page blanche.
+- Fusion de plusieurs PDF, découpage, extraction de pages.
+- Annuler / rétablir : Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Maj+Z sur macOS).
+
+**Enregistrement**
+- Ctrl+S remplace le fichier d'origine ; une copie de secours de l'original est faite avant la
+  première modification enregistrée.
+- Enregistrer sous.
+- Les modifications forment un calque séparé, fusionné au moment de l'enregistrement avec
+  pdf-lib. Au choix (Préférences) : annotations aplaties ou laissées modifiables ; dans ce
+  second cas, Goliath les retrouve telles quelles à la réouverture.
+- Indicateur de modifications non enregistrées (onglet et titre de la fenêtre), confirmation à
+  la fermeture.
+- Sauvegarde automatique et récupération après un plantage.
+
+**Intégration au système**
+- Association des fichiers `.pdf`, ouverture par double-clic, glisser-déposer ou
+  Fichier > Ouvrir.
+- Menu natif (Fichier, Édition, Affichage, Outils, Fenêtre, Aide, et le menu « Goliath » sur macOS).
+- Fichiers récents ; onglets, qu'on peut détacher dans une nouvelle fenêtre.
+- Impression par la boîte de dialogue du système.
+- Taille et position de la fenêtre restaurées ; thème clair ou sombre qui suit le système.
+- Interface en français ou en anglais ; navigation au clavier et attributs ARIA ; aide des
+  raccourcis (F1).
+- Messages d'erreur explicites pour les fichiers protégés par mot de passe, corrompus ou en
+  lecture seule.
+
+## Confidentialité et sécurité
+
+- Goliath ne fait aucune requête réseau pour lire ou modifier un document. La seule connexion
+  possible est la vérification des mises à jour, qui ne transmet aucun fichier et qu'on peut
+  désactiver dans les Préférences.
+- Toute lecture et toute écriture de fichier passe par des commandes Rust. L'interface web n'a
+  **aucune** permission d'accès direct au système de fichiers.
+- Les commandes Rust n'acceptent que les fichiers choisis par l'utilisateur : boîte de dialogue,
+  glisser-déposer, double-clic, fichier passé au lancement ou fichier récent. Chaque chemin choisi
+  est ajouté au périmètre du plugin `fs` de Tauri (`src-tauri/src/scope.rs`) ; tout autre chemin
+  est refusé.
+- La politique de sécurité du contenu (CSP) de `src-tauri/tauri.conf.json` interdit tout
+  chargement externe.
+
+## Prérequis
+
+| Outil | Version | Remarque |
+| --- | --- | --- |
+| [Node.js](https://nodejs.org/) | 22 ou plus récent (CI : 24) | npm est fourni avec Node.js |
+| [Rust](https://rustup.rs/) | stable récent | installé avec `rustup` |
+| WebView2 (Windows) | à jour | déjà présent sur Windows 10 et 11 ; sinon [l'installer](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| Xcode Command Line Tools (macOS) | — | `xcode-select --install` |
+
+### Windows : compilateur C/C++
+
+Rust a besoin d'un éditeur de liens. Deux possibilités :
+
+1. **Recommandé : Visual Studio Build Tools** avec la charge de travail « Développement Desktop
+   en C++ » (MSVC et SDK Windows). C'est la configuration standard de Rust et celle de la CI.
+2. **Alternative légère : MinGW-w64** (par exemple WinLibs, installable avec
+   `winget install BrechtSanders.WinLibs.POSIX.UCRT`). Utiliser alors la chaîne GNU de Rust :
+
+   ```sh
+   rustup toolchain install stable-x86_64-pc-windows-gnu
+   rustup default stable-x86_64-pc-windows-gnu
+   ```
+
+   Le dossier `bin` de MinGW doit être dans le `PATH`.
+
+> **Chemin du projet contenant des crochets ou des espaces** (par exemple `[ Goliath ]`) :
+> certains outils de compilation s'y perdent. Il suffit de placer le dossier de compilation
+> ailleurs, par exemple :
+>
+> ```sh
+> # Git Bash
+> export CARGO_TARGET_DIR="$HOME/.cargo-targets/goliath"
+> # PowerShell
+> $env:CARGO_TARGET_DIR = "$HOME\.cargo-targets\goliath"
+> ```
+>
+> Le script `scripts/collect-installers.mjs` tient compte de cette variable.
+
+### macOS : cibles Intel et Apple Silicon
+
+Pour produire un `.dmg` universel (Intel et Apple Silicon) :
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+```
+
+## Installation
+
+```sh
+git clone <url-du-dépôt> goliath
+cd goliath
+npm install
+```
+
+`npm install` installe aussi la CLI Tauri (`@tauri-apps/cli`) : aucune installation globale
+n'est nécessaire.
+
+## Développement
+
+```sh
+npm run tauri dev
+```
+
+Cette commande lance Vite (port 1420), compile la partie Rust et ouvre la fenêtre Goliath. Les
+modifications de l'interface sont rechargées à chaud ; celles du code Rust recompilent et
+relancent l'application.
+
+Pour ouvrir directement un fichier au lancement :
+
+```sh
+npm run tauri dev -- -- "C:\chemin\vers\document.pdf"
+```
+
+**Interface seule dans un navigateur** : `npm run dev`, puis ouvrir <http://localhost:1420>.
+Un repli minimal remplace les commandes Rust : ouverture par sélecteur de fichier, enregistrement
+par téléchargement, sans fichiers récents ni sauvegarde automatique. C'est utile pour travailler
+sur l'interface, pas pour tester l'intégration au système.
+
+Commandes utiles :
+
+| Commande | Rôle |
+| --- | --- |
+| `npm run typecheck` | vérification TypeScript |
+| `npm test` | tests Vitest (interface, export, gestion des pages) |
+| `npm run test:rust` | tests Rust (commandes de fichiers, sauvegarde automatique, fichiers récents) |
+| `npm run build` | construction de l'interface dans `dist/` |
+| `npm run icon` | régénération des icônes |
+| `npm run dist` | construction des installateurs, copiés dans `dist-installers/` |
+
+## Tests
+
+```sh
+npm test            # Vitest
+npm run test:rust   # cargo test sur l'espace de travail Rust
+```
+
+- **Vitest** couvre notamment l'export (fusion du calque d'édition avec pdf-lib, aplatissement,
+  formulaires, aller-retour des annotations modifiables) et la gestion des pages (réordonner,
+  pivoter, dupliquer, supprimer, insérer, fusionner, découper, extraire, intervalles de pages).
+- **Les tests Rust** se trouvent principalement dans `src-tauri/crates/goliath-core` : lecture
+  et validation des PDF, écriture atomique, refus des fichiers en lecture seule, copies de
+  secours, sauvegarde automatique (dont le refus des chemins qui sortent du dossier), fichiers
+  récents.
+
+## Construire les installateurs
+
+### Windows : Goliath.msi et Goliath.exe
+
+```sh
+npm run dist
+```
+
+Cela revient à `npm run tauri build` (installateur MSI avec WiX et installateur NSIS ; Tauri
+télécharge ces outils au premier lancement), suivi de `node scripts/collect-installers.mjs`, qui
+copie les fichiers sous des noms stables :
+
+```
+dist-installers/
+├── Goliath.msi   installation pour tous les utilisateurs (droits administrateur)
+└── Goliath.exe   installation pour l'utilisateur courant (NSIS, français ou anglais)
+```
+
+Si WiX échoue sous Windows 11, activer la fonctionnalité facultative **VBScript**
+(Paramètres > Système > Fonctionnalités facultatives) : WiX 3 en a besoin pour créer le MSI.
+
+### macOS : Goliath.dmg (Intel et Apple Silicon)
+
+```sh
+npm run tauri build -- --target universal-apple-darwin --bundles app,dmg
+node scripts/collect-installers.mjs universal-apple-darwin
+```
+
+Le fichier `dist-installers/Goliath.dmg` contient une application universelle qui fonctionne
+sur les Mac Intel et Apple Silicon (macOS 11 ou plus récent).
+
+## Icônes
+
+La source est `app-icon.svg` : un G massif aux coins arrondis sur une feuille au coin plié, en
+style plat. Elle reste lisible de 16 à 512 px.
+
+```sh
+npm run icon
+```
+
+Le script produit `app-icon.png` (1024 × 1024), puis `tauri icon` génère toutes les déclinaisons
+dans `src-tauri/icons/` : `.ico`, `.icns`, PNG et logos du Microsoft Store.
+
+## Mises à jour automatiques
+
+Goliath utilise le plugin de mise à jour de Tauri. Chaque mise à jour est signée : l'application
+refuse toute mise à jour dont la signature ne correspond pas à sa clé publique.
+
+Tant que `src-tauri/tauri.conf.json` contient les valeurs d'exemple (`REMPLACEZ_PAR_…` et
+`OWNER`), la vérification des mises à jour est désactivée et masquée dans l'interface.
+
+1. **Générer la paire de clés** (une seule fois, et la conserver précieusement) :
+
+   ```sh
+   npx tauri signer generate -w ~/.tauri/goliath.key
+   ```
+
+   La commande affiche la clé publique et écrit la clé privée dans `~/.tauri/goliath.key`.
+
+2. **Configurer le dépôt GitHub** (Settings > Secrets and variables > Actions) :
+
+   | Type | Nom | Valeur |
+   | --- | --- | --- |
+   | Secret | `TAURI_SIGNING_PRIVATE_KEY` | contenu de `~/.tauri/goliath.key` |
+   | Secret | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | mot de passe choisi (vide sinon) |
+   | Variable | `TAURI_UPDATER_PUBKEY` | clé publique affichée à l'étape 1 |
+
+   Lors de la publication, le workflow injecte la clé publique et l'adresse
+   `https://github.com/<propriétaire>/<dépôt>/releases/latest/download/latest.json` dans la
+   configuration, puis produit les fichiers de mise à jour signés et `latest.json`.
+
+3. **Pour une construction locale avec mises à jour** : renseigner `plugins.updater.pubkey` et
+   `plugins.updater.endpoints` dans `src-tauri/tauri.conf.json`, mettre
+   `bundle.createUpdaterArtifacts` à `true` et définir les variables d'environnement
+   `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` avant `npm run dist`.
+
+Côté utilisateur, Goliath vérifie les mises à jour au démarrage (option des Préférences) ou à la
+demande (Aide > Rechercher des mises à jour). Il demande toujours confirmation avant d'installer.
+
+## Intégration continue et publication
+
+Deux workflows GitHub Actions sont fournis dans `.github/workflows/`.
+
+- **`ci.yml`** : à chaque push sur `main` et à chaque pull request, sur Windows et macOS. Il lance `npm ci`, la
+  vérification TypeScript, Vitest, la construction de l'interface et `cargo test`.
+- **`release.yml`** : à chaque tag `v*`. Il produit les installateurs de chaque version.
+
+Pour publier une version :
+
+1. Mettre à jour le numéro de version dans `package.json`, `src-tauri/tauri.conf.json` et
+   `src-tauri/Cargo.toml`.
+2. Créer et pousser le tag :
+
+   ```sh
+   git tag v1.0.1
+   git push origin v1.0.1
+   ```
+
+3. Le workflow crée une **release brouillon** et y joint :
+   - `Goliath.msi` et `Goliath.exe` ;
+   - `Goliath.dmg` (universel) ;
+   - les fichiers natifs de Tauri, et `latest.json` si les clés de mise à jour sont configurées.
+4. Vérifier la release, puis la publier. Les applications installées la verront alors comme
+   mise à jour disponible.
+
+Un tag contenant un tiret (par exemple `v1.1.0-beta.1`) est publié comme pré-version.
+
+## Signature du code
+
+Sans signature, les installateurs fonctionnent, mais Windows SmartScreen et macOS Gatekeeper
+affichent un avertissement. La signature est facultative et s'active simplement en ajoutant les
+secrets ci-dessous.
+
+### Windows (certificat de signature de code)
+
+Il faut un certificat de signature de code (OV ou EV) délivré par une autorité reconnue. Pour la
+CI, avec un certificat exportable au format `.pfx` :
+
+| Secret | Valeur |
+| --- | --- |
+| `WINDOWS_CERTIFICATE` | le fichier `.pfx` encodé en base64 |
+| `WINDOWS_CERTIFICATE_PASSWORD` | mot de passe du `.pfx` |
+
+Pour encoder le fichier en PowerShell :
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("goliath.pfx")) | Set-Clipboard
+```
+
+Le workflow importe le certificat et signe `Goliath.exe`, l'installateur MSI et l'installateur
+NSIS, avec un horodatage (SHA-256, serveur DigiCert).
+
+En local, on peut indiquer l'empreinte d'un certificat déjà installé dans le magasin Windows, dans
+`src-tauri/tauri.conf.json` :
+
+```json
+"bundle": {
+  "windows": {
+    "certificateThumbprint": "EMPREINTE_DU_CERTIFICAT",
+    "digestAlgorithm": "sha256",
+    "timestampUrl": "http://timestamp.digicert.com"
+  }
+}
+```
+
+Les certificats EV, et depuis 2023 la plupart des certificats OV, sont conservés sur un module
+matériel (clé USB ou HSM dans le cloud) et ne sont pas exportables en `.pfx`. Dans ce cas, ou avec
+**Azure Trusted Signing**, on utilise `bundle.windows.signCommand` de Tauri pour appeler l'outil
+de signature du fournisseur (voir la documentation Tauri « Windows Code Signing »).
+
+### macOS (Developer ID et notarisation)
+
+Il faut un compte Apple Developer et un certificat **Developer ID Application**, exporté depuis
+le Trousseau d'accès au format `.p12`.
+
+| Secret | Valeur |
+| --- | --- |
+| `APPLE_CERTIFICATE` | le fichier `.p12` encodé en base64 (`base64 -i goliath.p12`) |
+| `APPLE_CERTIFICATE_PASSWORD` | mot de passe du `.p12` |
+| `APPLE_SIGNING_IDENTITY` | par exemple `Developer ID Application: Nom (TEAMID)` |
+| `APPLE_ID` | adresse du compte Apple Developer |
+| `APPLE_PASSWORD` | mot de passe d'application (appleid.apple.com > Mots de passe pour app) |
+| `APPLE_TEAM_ID` | identifiant d'équipe à 10 caractères |
+
+Avec ces secrets, la CI signe l'application, l'envoie au service de notarisation d'Apple, puis
+agrafe le ticket au `.dmg`. Gatekeeper l'ouvre alors sans avertissement.
+
+En local, il suffit de définir les mêmes variables d'environnement avant
+`npm run tauri build`.
+
+## Goliath comme application PDF par défaut
+
+L'installateur propose Goliath pour les fichiers `.pdf` sans remplacer le lecteur PDF déjà en
+place : c'est à l'utilisateur de le choisir comme application par défaut.
+
+- **Windows** : Goliath apparaît dans « Ouvrir avec » et dans Paramètres > Applications >
+  Applications par défaut. Le bouton « Définir Goliath comme lecteur PDF par défaut… » des
+  Préférences (ou l'entrée du même nom dans le menu Aide) ouvre directement la page de Goliath ;
+  y choisir Goliath pour `.pdf`.
+
+  L'enregistrement suit les recommandations de Windows : type de document `Goliath.pdf`, entrée
+  dans `OpenWithProgids` et déclaration dans `RegisteredApplications`. La valeur par défaut de
+  `.pdf` n'est jamais modifiée. L'installateur MSI l'écrit pour tous les utilisateurs
+  (`src-tauri/windows/file-association.wxs`), l'installateur NSIS pour l'utilisateur courant
+  (`src-tauri/windows/installer-hooks.nsh`), et la désinstallation retire ces clés.
+- **macOS** : l'association est déclarée dans `src-tauri/tauri.macos.conf.json` avec le rang
+  « Alternate », qui ne remplace pas l'application par défaut. Pour choisir Goliath : dans le
+  Finder, Lire les informations d'un PDF > Ouvrir avec : Goliath > « Tout modifier… ».
+
+## Données de l'application
+
+| Système | Dossier |
+| --- | --- |
+| Windows | `%APPDATA%\com.goliath.pdf\` |
+| macOS | `~/Library/Application Support/com.goliath.pdf/` |
+
+Contenu du dossier :
+
+- `settings.json` : préférences (thème, langue, zoom par défaut, dossier d'enregistrement,
+  aplatissement, auteur des annotations, mises à jour) ;
+- `signatures.json` : signatures enregistrées ;
+- `recent.json` : fichiers récents ;
+- `autosave/` : sauvegardes automatiques des documents ouverts, supprimées après
+  enregistrement ou fermeture ; c'est là que Goliath récupère le travail après un plantage ;
+- `backups/` : copies de l'original faites avant la première modification enregistrée,
+  conservées 30 jours ;
+- la taille et la position des fenêtres.
+
+## Organisation du code
+
+```
+├── app-icon.svg                 source de l'icône
+├── scripts/                     icônes, ressources PDF.js, collecte des installateurs
+├── src/                         interface (React + TypeScript)
+│   ├── app/                     structure : onglets, barre d'outils, panneaux, dialogues
+│   ├── components/              composants d'interface communs (boutons, dialogues, menus)
+│   ├── features/
+│   │   ├── viewer/              rendu PDF.js, défilement virtualisé, zoom, recherche, présentation
+│   │   ├── annotations/         outils d'annotation, texte libre, images, signatures, surimpression
+│   │   ├── pages/               miniatures, opérations sur les pages, fusion, découpage, extraction
+│   │   ├── forms/               formulaires AcroForm
+│   │   ├── export/              fusion du calque d'édition avec pdf-lib (Web Worker), impression
+│   │   └── system/              fichiers, menus, raccourcis, sauvegarde automatique, mises à jour
+│   ├── i18n/                    textes français et anglais
+│   ├── state/                   état global (Zustand) : documents, historique annuler/rétablir, préférences
+│   └── lib/                     utilitaires
+└── src-tauri/                   partie native (Rust, Tauri 2)
+    ├── src/
+    │   ├── commands/            commandes appelées par l'interface (fichiers, autosave, récents, app)
+    │   ├── menu.rs              menu natif localisé
+    │   ├── windows.rs           fenêtres, onglets détachés, fichiers passés au lancement
+    │   └── scope.rs             périmètre des fichiers autorisés
+    ├── crates/goliath-core/     logique de fichiers testable sans Tauri (et ses tests)
+    ├── capabilities/            permissions accordées à l'interface
+    ├── windows/                 association des PDF pour les installateurs MSI et NSIS
+    ├── tauri.conf.json          configuration de l'application et des installateurs
+    └── tauri.macos.conf.json    ajouts propres à macOS (association des PDF)
+```
+
+Le document ouvert n'est jamais modifié en mémoire. Chaque onglet conserve un **modèle** :
+liste des pages, avec leur source et leur rotation, plus les annotations et les valeurs de
+formulaire. Les actions produisent un nouveau modèle, ce qui donne l'historique
+annuler/rétablir. À l'enregistrement, un Web Worker reconstruit le PDF avec pdf-lib à partir des
+documents sources et de ce modèle. Le résultat est écrit par Rust de façon atomique : fichier
+temporaire, puis remplacement.
+
+## Limites connues
+
+- **Modifier le texte existant** pose une surimpression : le texte d'origine reste présent
+  dessous (et reste sélectionnable ou trouvable par une recherche). Goliath ne réécrit pas le
+  flux de contenu du PDF.
+- **Les PDF chiffrés** (protégés par mot de passe) s'ouvrent après saisie du mot de passe ; on
+  peut les lire et les imprimer, mais pas y enregistrer de modifications, car pdf-lib ne sait
+  pas les réécrire.
+- **Les formulaires XFA** (formulaires dynamiques d'Adobe LiveCycle) ne sont pas pris en
+  charge ; seuls les formulaires AcroForm le sont.
+- Les annotations d'autres logiciels sont affichées et conservées, mais seules celles créées
+  par Goliath sont modifiables.

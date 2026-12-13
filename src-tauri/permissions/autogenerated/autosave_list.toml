@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-autosave-list"
+description = "Enables the autosave_list command without any pre-configured scope."
+commands.allow = ["autosave_list"]
+
+[[permission]]
+identifier = "deny-autosave-list"
+description = "Denies the autosave_list command without any pre-configured scope."
+commands.deny = ["autosave_list"]

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Goliath</title>
+  <!-- Feuille au coin corné -->
+  <path fill="#4338CA" d="M236 64H628L880 316V868A92 92 0 0 1 788 960H236A92 92 0 0 1 144 868V156A92 92 0 0 1 236 64Z"/>
+  <!-- Rabat du coin -->
+  <path fill="#A5B4FC" d="M628 64V244A72 72 0 0 0 700 316H880Z"/>
+  <!-- G massif et arrondi -->
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="136">
+    <path d="M635 401A232 232 0 1 0 744 598"/>
+    <path d="M744 598H566"/>
+  </g>
+</svg>

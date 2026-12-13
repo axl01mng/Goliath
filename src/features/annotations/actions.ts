@@ -1,0 +1,206 @@
+/** Création, modification et suppression d'annotations (toutes annulables). */
+import { uid } from "../../lib/id";
+import { CSS_UNITS, displayToBase, rotatedSize } from "../../lib/geometry";
+import { usePrefs } from "../../state/prefs";
+import { addAsset } from "../../state/registry";
+import { getTab, toolStyle, useApp } from "../../state/store";
+import type { Annotation, ImageAsset, PageModel, Point, Rect, Rotation, TextAnnotation, Tool } from "../../state/types";
+import { TEXT_PADDING, LINE_HEIGHT } from "../export/text";
+import { annotationBounds, translateAnnotation } from "./geometry";
+
+export function newAnnotationBase(pageId: string) {
+  const author = usePrefs.getState().author;
+  return { id: uid("a"), pageId, createdAt: Date.now(), ...(author ? { author } : {}) };
+}
+
+export function addAnnotation(tabId: string, annotation: Annotation, select = true) {
+  useApp.getState().edit(tabId, (m) => ({ ...m, annotations: [...m.annotations, annotation] }));
+  if (select) useApp.getState().updateTab(tabId, { selection: [annotation.id] });
+}
+
+export function updateAnnotations(
+  tabId: string,
+  ids: Iterable<string>,
+  update: (a: Annotation) => Annotation,
+  coalesceKey?: string,
+) {
+  const set = new Set(ids);
+  if (set.size === 0) return;
+  useApp.getState().edit(
+    tabId,
+    (m) => {
+      let changed = false;
+      const annotations = m.annotations.map((a) => {
+        if (!set.has(a.id)) return a;
+        const next = update(a);
+        if (next !== a) changed = true;
+        return next;
+      });
+      return changed ? { ...m, annotations } : m;
+    },
+    { coalesceKey },
+  );
+}
+
+export function deleteAnnotations(tabId: string, ids: Iterable<string>) {
+  const set = new Set(ids);
+  if (set.size === 0) return;
+  useApp.getState().edit(tabId, (m) => {
+    const annotations = m.annotations.filter((a) => !set.has(a.id));
+    return annotations.length === m.annotations.length ? m : { ...m, annotations };
+  });
+  useApp.getState().updateTab(tabId, (t) => ({ selection: t.selection.filter((id) => !set.has(id)) }));
+}
+
+export function deleteSelection(tabId: string) {
+  const tab = getTab(tabId);
+  if (tab?.selection.length) deleteAnnotations(tabId, tab.selection);
+}
+
+/** Duplique la sélection, décalée de 12 points. */
+export function duplicateSelection(tabId: string) {
+  const tab = getTab(tabId);
+  if (!tab?.selection.length) return;
+  const set = new Set(tab.selection);
+  const copies = tab.model.annotations
+    .filter((a) => set.has(a.id))
+    .map((a) => ({ ...translateAnnotation(structuredClone(a), 12, 12), id: uid("a"), createdAt: Date.now() }));
+  useApp.getState().edit(tabId, (m) => ({ ...m, annotations: [...m.annotations, ...copies] }));
+  useApp.getState().updateTab(tabId, { selection: copies.map((c) => c.id) });
+}
+
+/** Place la sélection au premier plan (fin de la liste = dessus). */
+export function bringToFront(tabId: string) {
+  const tab = getTab(tabId);
+  if (!tab?.selection.length) return;
+  const set = new Set(tab.selection);
+  useApp.getState().edit(tabId, (m) => ({
+    ...m,
+    annotations: [...m.annotations.filter((a) => !set.has(a.id)), ...m.annotations.filter((a) => set.has(a.id))],
+  }));
+}
+
+export function nudgeSelection(tabId: string, dx: number, dy: number) {
+  const tab = getTab(tabId);
+  if (!tab?.selection.length) return;
+  updateAnnotations(tabId, tab.selection, (a) => translateAnnotation(a, dx, dy), `nudge:${tab.selection.join(",")}`);
+}
+
+/** Rotation à donner à une boîte créée sur une page pivotée, pour qu'elle s'affiche droite. */
+export const uprightRotation = (page: PageModel): Rotation => ((360 - page.rotation) % 360) as Rotation;
+
+/** Boîte de texte libre créée par un clic. */
+export function createTextBox(page: PageModel, at: Point, tool: Tool, overrides: Partial<TextAnnotation> = {}): TextAnnotation {
+  const style = toolStyle(tool);
+  const size = overrides.size ?? style.size;
+  const width = overrides.rect?.w ?? 220;
+  const height = overrides.rect?.h ?? size * LINE_HEIGHT + 2 * TEXT_PADDING;
+  const rotation = uprightRotation(page);
+  // `at` est le coin supérieur gauche affiché : on centre la boîte (non pivotée) en conséquence.
+  const rect = overrides.rect ?? boxFromDisplayCorner(at, width, height, rotation);
+  return {
+    ...newAnnotationBase(page.id),
+    type: "text",
+    rect,
+    rotation,
+    text: "",
+    font: style.font,
+    size,
+    color: style.color,
+    bold: style.bold,
+    italic: style.italic,
+    align: "left",
+    background: null,
+    cover: false,
+    ...overrides,
+  };
+}
+
+/**
+ * Boîte non pivotée (largeur w, hauteur h dans son repère) dont le coin supérieur gauche, une
+ * fois pivotée de `rotation`, tombe sur `corner` (espace de base).
+ */
+export function boxFromDisplayCorner(corner: Point, w: number, h: number, rotation: Rotation): Rect {
+  const t = (rotation * Math.PI) / 180;
+  const cos = Math.round(Math.cos(t));
+  const sin = Math.round(Math.sin(t));
+  // Centre = coin + (w/2)·ex + (h/2)·ey, avec ex = (cos, sin) et ey = (−sin, cos).
+  const cx = corner.x + (w / 2) * cos - (h / 2) * sin;
+  const cy = corner.y + (w / 2) * sin + (h / 2) * cos;
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+/** Centre de la partie visible de la page, en coordonnées de base. */
+export function pageCenter(page: PageModel): Point {
+  return { x: page.width / 2, y: page.height / 2 };
+}
+
+/** Centre de la partie visible d'une page dans la vue (espace de base), sinon centre de la page. */
+function visibleCenter(pageIndex: number, page: PageModel, zoom: number): Point {
+  const el = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(`.viewer .page[data-page-index="${pageIndex}"]`);
+  const viewer = el?.closest<HTMLElement>(".viewer");
+  if (!el || !viewer) return pageCenter(page);
+  const r = el.getBoundingClientRect();
+  const v = viewer.getBoundingClientRect();
+  const top = Math.max(r.top, v.top);
+  const bottom = Math.min(r.bottom, v.bottom);
+  const left = Math.max(r.left, v.left);
+  const right = Math.min(r.right, v.right);
+  if (bottom - top < 40 || right - left < 40) return pageCenter(page);
+  return clientToBase(page, zoom, r, (left + right) / 2, (top + bottom) / 2);
+}
+
+/** Insère une image (ou une signature) au centre de la partie visible de la page courante. */
+export function insertImage(tabId: string, asset: ImageAsset, signature: boolean): string | null {
+  const tab = getTab(tabId);
+  if (!tab || tab.status !== "ready") return null;
+  const page = tab.model.pages[tab.view.page] ?? tab.model.pages[0];
+  if (!page) return null;
+  addAsset(tabId, asset);
+  const display = rotatedSize(page.width, page.height, page.rotation);
+  const maxW = display.w * (signature ? 0.3 : 0.5);
+  const maxH = display.h * (signature ? 0.12 : 0.5);
+  const ratio = asset.width && asset.height ? asset.width / asset.height : 1.5;
+  let w = Math.min(maxW, (asset.width || 300) * 0.75);
+  let h = w / ratio;
+  if (h > maxH) {
+    h = maxH;
+    w = h * ratio;
+  }
+  const rotation = uprightRotation(page);
+  const c = visibleCenter(tab.model.pages.indexOf(page), page, tab.view.zoom);
+  // Boîte entièrement sur la page (côtés échangés si l'image est tournée d'un quart de tour).
+  const [bw, bh] = rotation % 180 === 0 ? [w, h] : [h, w];
+  const cx = Math.min(Math.max(c.x, bw / 2), page.width - bw / 2);
+  const cy = Math.min(Math.max(c.y, bh / 2), page.height - bh / 2);
+  const annotation: Annotation = {
+    ...newAnnotationBase(page.id),
+    type: "image",
+    rect: { x: cx - w / 2, y: cy - h / 2, w, h },
+    rotation,
+    assetId: asset.id,
+    signature,
+    opacity: 1,
+  };
+  addAnnotation(tabId, annotation);
+  useApp.getState().setTool("select");
+  return annotation.id;
+}
+
+/** Conversion des coordonnées écran d'une page vers son espace de base. */
+export function clientToBase(page: PageModel, zoom: number, pageRect: DOMRect, clientX: number, clientY: number): Point {
+  const s = zoom * CSS_UNITS;
+  return displayToBase({ x: (clientX - pageRect.left) / s, y: (clientY - pageRect.top) / s }, page.width, page.height, page.rotation);
+}
+
+export function annotationsOnPage(annotations: Annotation[], pageId: string) {
+  return annotations.filter((a) => a.pageId === pageId);
+}
+
+export function selectionBounds(annotations: Annotation[]): Rect | null {
+  if (annotations.length === 0) return null;
+  const rects = annotations.map(annotationBounds);
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+}
