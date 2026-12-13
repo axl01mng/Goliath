@@ -4,15 +4,35 @@
  */
 import { BringToFront, Copy, Info, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash } from "lucide-react";
 import type { ReactNode } from "react";
-import { useT, type MessageKey } from "../../i18n";
+import { t as translate, useT, type MessageKey } from "../../i18n";
 import { HIGHLIGHT_PALETTE, PALETTE } from "../../lib/color";
 import { usePrefs } from "../../state/prefs";
 import { setToolStyle, toolStyle, useApp } from "../../state/store";
-import type { Annotation, FontFamily, Tab, TextAlign, Tool, ToolStyle } from "../../state/types";
+import type { Annotation, FontFamily, LengthUnit, MeasureScale, Tab, TextAlign, Tool, ToolStyle } from "../../state/types";
 import { Button, ColorPicker, cx, IconButton } from "../../components/ui";
 import { bringToFront, deleteSelection, duplicateSelection, updateAnnotations } from "./actions";
+import { annotationLabel } from "./labels";
+import { LENGTH_UNITS, sanitizeScale } from "./measure";
+import { CUSTOM_STAMP, STAMP_PRESETS, stampDetail, stampPreset } from "./stamps";
 
-type Field = "color" | "width" | "opacity" | "fill" | "font" | "size" | "bold" | "italic" | "align" | "background" | "noteText";
+type Field =
+  | "color"
+  | "width"
+  | "opacity"
+  | "fill"
+  | "font"
+  | "size"
+  | "bold"
+  | "italic"
+  | "align"
+  | "background"
+  | "border"
+  | "noteText"
+  | "comment"
+  | "stamp"
+  | "scale";
+
+const TEXT_FIELDS: Field[] = ["font", "size", "color", "bold", "italic"];
 
 const TOOL_FIELDS: Partial<Record<Tool, Field[]>> = {
   highlight: ["color", "opacity"],
@@ -23,29 +43,56 @@ const TOOL_FIELDS: Partial<Record<Tool, Field[]>> = {
   rect: ["color", "fill", "width", "opacity"],
   ellipse: ["color", "fill", "width", "opacity"],
   arrow: ["color", "width", "opacity"],
-  text: ["font", "size", "color", "bold", "italic"],
-  editText: ["font", "size", "color", "bold", "italic"],
+  line: ["color", "width", "opacity"],
+  polygon: ["color", "fill", "width", "opacity"],
+  cloud: ["color", "fill", "width", "opacity"],
+  polyline: ["color", "width", "opacity"],
+  text: TEXT_FIELDS,
+  textbox: [...TEXT_FIELDS, "border"],
+  callout: [...TEXT_FIELDS, "border"],
+  editText: TEXT_FIELDS,
+  stamp: ["stamp", "opacity"],
+  check: ["color", "size"],
+  cross: ["color", "size"],
+  dot: ["color", "size"],
+  caret: ["color"],
+  replace: ["color"],
+  eraser: [],
+  measureDistance: ["scale", "color", "width", "opacity"],
+  measurePerimeter: ["scale", "color", "width", "opacity"],
+  measureArea: ["scale", "color", "width", "opacity"],
 };
 
 function fieldsFor(a: Annotation): Field[] {
   switch (a.type) {
     case "highlight":
-      return ["color", "opacity"];
     case "underline":
     case "strikeout":
-      return ["color", "opacity"];
+      return ["color", "opacity", "comment"];
     case "ink":
     case "arrow":
-      return ["color", "width", "opacity"];
+    case "line":
+    case "polyline":
+      return ["color", "width", "opacity", "comment"];
     case "rect":
     case "ellipse":
-      return ["color", "fill", "width", "opacity"];
+    case "polygon":
+    case "cloud":
+      return ["color", "fill", "width", "opacity", "comment"];
+    case "measure":
+      return ["scale", "color", "width", "opacity", "comment"];
     case "note":
       return ["color", "noteText"];
     case "text":
-      return ["font", "size", "color", "bold", "italic", "align", "background"];
+      return a.cover ? [...TEXT_FIELDS, "align", "background"] : [...TEXT_FIELDS, "align", "background", "border"];
     case "image":
       return ["opacity"];
+    case "stamp":
+      return ["stamp", "opacity", "comment"];
+    case "mark":
+      return ["color"];
+    case "caret":
+      return ["color", "comment"];
   }
 }
 
@@ -60,7 +107,77 @@ function Row({ label, children, htmlFor }: { label: string; children: ReactNode;
   );
 }
 
-type Values = Partial<ToolStyle> & { align?: TextAlign; background?: string | null; noteText?: string };
+type Values = Partial<ToolStyle> & { align?: TextAlign; background?: string | null; noteText?: string; comment?: string };
+
+const inputClass = "h-8 rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1.5";
+
+function ScaleEditor({ scale, onChange }: { scale: MeasureScale; onChange: (scale: MeasureScale) => void }) {
+  const t = useT();
+  const unitSelect = (value: LengthUnit, key: "pageUnit" | "realUnit", label: string) => (
+    <select aria-label={label} value={value} onChange={(e) => onChange({ ...scale, [key]: e.target.value as LengthUnit })} className={cx(inputClass, "w-[58px]")}>
+      {LENGTH_UNITS.map((u) => (
+        <option key={u} value={u}>
+          {u}
+        </option>
+      ))}
+    </select>
+  );
+  const numberInput = (value: number, key: "page" | "real", label: string) => (
+    <input
+      type="number"
+      aria-label={label}
+      min={0.0001}
+      step="any"
+      value={value}
+      onChange={(e) => {
+        const v = Number(e.target.value);
+        if (v > 0 && Number.isFinite(v)) onChange({ ...scale, [key]: v });
+      }}
+      className={cx(inputClass, "w-[58px] px-1.5")}
+    />
+  );
+  return (
+    <div className="flex items-center gap-1">
+      {numberInput(scale.page, "page", t("props.scalePage"))}
+      {unitSelect(scale.pageUnit, "pageUnit", t("props.scalePageUnit"))}
+      <span aria-hidden="true">=</span>
+      {numberInput(scale.real, "real", t("props.scaleReal"))}
+      {unitSelect(scale.realUnit, "realUnit", t("props.scaleRealUnit"))}
+    </div>
+  );
+}
+
+function StampEditor({ preset, label, onChange }: { preset: string; label: string; onChange: (patch: Values) => void }) {
+  const t = useT();
+  return (
+    <>
+      <select
+        aria-label={t("props.stamp")}
+        value={stampPreset(preset) ? preset : CUSTOM_STAMP}
+        onChange={(e) => onChange({ stampPreset: e.target.value })}
+        className={cx(inputClass, "w-full")}
+      >
+        {STAMP_PRESETS.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.dated ? t("stamp.datedName", { name: t(p.label) }) : t(p.label)}
+          </option>
+        ))}
+        <option value={CUSTOM_STAMP}>{t("stamp.custom")}</option>
+      </select>
+      {!stampPreset(preset) && (
+        <input
+          aria-label={t("props.stampText")}
+          placeholder={t("props.stampText")}
+          value={label}
+          maxLength={60}
+          onKeyDown={(e) => e.stopPropagation()}
+          onChange={(e) => onChange({ stampPreset: CUSTOM_STAMP, stampLabel: e.target.value })}
+          className={cx(inputClass, "mt-2 w-full px-2")}
+        />
+      )}
+    </>
+  );
+}
 
 function Editor({ fields, values, onChange, highlight }: { fields: Field[]; values: Values; onChange: (patch: Values, key: string) => void; highlight: boolean }) {
   const t = useT();
@@ -75,6 +192,21 @@ function Editor({ fields, values, onChange, highlight }: { fields: Field[]; valu
       {has("fill") && (
         <Row label={t("props.fill")}>
           <ColorPicker label={t("props.fill")} value={values.fill ?? null} colors={PALETTE} allowNone noneLabel={t("props.noFill")} onChange={(c) => onChange({ fill: c }, "fill")} />
+        </Row>
+      )}
+      {has("stamp") && (
+        <Row label={t("props.stamp")}>
+          <StampEditor preset={values.stampPreset ?? ""} label={values.stampLabel ?? ""} onChange={(patch) => onChange(patch, "stamp")} />
+        </Row>
+      )}
+      {has("scale") && (
+        <Row label={t("props.scale")}>
+          <ScaleEditor scale={sanitizeScale(values.scale)} onChange={(scale) => onChange({ scale }, "scale")} />
+        </Row>
+      )}
+      {has("border") && (
+        <Row label={t("props.border")}>
+          <ColorPicker label={t("props.border")} value={values.border ?? null} colors={PALETTE} allowNone noneLabel={t("props.noBorder")} onChange={(c) => onChange({ border: c }, "border")} />
         </Row>
       )}
       {has("background") && (
@@ -167,6 +299,18 @@ function Editor({ fields, values, onChange, highlight }: { fields: Field[]; valu
           />
         </Row>
       )}
+      {has("comment") && (
+        <Row label={t("props.comment")} htmlFor="prop-comment">
+          <textarea
+            id="prop-comment"
+            value={values.comment ?? ""}
+            placeholder={t("props.commentPlaceholder")}
+            onKeyDown={(e) => e.stopPropagation()}
+            onChange={(e) => onChange({ comment: e.target.value }, "comment")}
+            className="h-24 w-full resize-none rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] p-2"
+          />
+        </Row>
+      )}
     </>
   );
 }
@@ -178,8 +322,29 @@ function valuesOf(a: Annotation): Values {
   if ("opacity" in a) v.opacity = a.opacity;
   if ("fill" in a) v.fill = a.fill;
   if (a.type === "text") Object.assign(v, { font: a.font, size: a.size, bold: a.bold, italic: a.italic, align: a.align, background: a.background });
+  if (a.type === "text") v.border = a.border ?? null;
   if (a.type === "note") v.noteText = a.text;
+  else v.comment = a.comment ?? "";
+  if (a.type === "stamp") Object.assign(v, { stampPreset: a.preset, stampLabel: a.label });
+  if (a.type === "measure") v.scale = a.scale;
   return v;
+}
+
+/** Nouveau contenu d'un tampon quand on change de modèle ou de libellé. */
+function stampPatch(a: Extract<Annotation, { type: "stamp" }>, patch: Values): Partial<Extract<Annotation, { type: "stamp" }>> {
+  const id = patch.stampPreset ?? a.preset;
+  const preset = stampPreset(id);
+  if (preset) {
+    const prefs = usePrefs.getState();
+    return {
+      preset: preset.id,
+      label: translate(preset.label),
+      color: preset.color,
+      detail: preset.dated ? (a.preset === preset.id && a.detail ? a.detail : stampDetail(prefs.author, new Date(), prefs.language)) : undefined,
+    };
+  }
+  const label = patch.stampLabel ?? (stampPreset(a.preset) ? "" : a.label);
+  return { preset: CUSTOM_STAMP, label: label || translate("stamp.custom"), detail: undefined };
 }
 
 function applyPatch(a: Annotation, patch: Values): Annotation {
@@ -190,22 +355,33 @@ function applyPatch(a: Annotation, patch: Values): Annotation {
       if (a.type === "note") next.text = value;
       continue;
     }
+    if (key === "stampPreset" || key === "stampLabel") {
+      if (a.type === "stamp") Object.assign(next, stampPatch(a, patch));
+      continue;
+    }
+    if (key === "scale") {
+      if (a.type === "measure") next.scale = sanitizeScale(value);
+      continue;
+    }
+    if (key === "border") {
+      if (a.type === "text") Object.assign(next, { border: value, borderWidth: a.borderWidth ?? 1 });
+      continue;
+    }
     if (allowed.includes(key as Field)) next[key] = value;
   }
+  next.modifiedAt = Date.now();
   return next as unknown as Annotation;
 }
 
-const TYPE_LABEL: Record<Annotation["type"], MessageKey> = {
-  highlight: "annot.highlight",
-  underline: "annot.underline",
-  strikeout: "annot.strikeout",
-  ink: "annot.ink",
-  rect: "annot.rect",
-  ellipse: "annot.ellipse",
-  arrow: "annot.arrow",
-  note: "annot.note",
-  text: "annot.text",
-  image: "annot.image",
+/** Mode d'emploi affiché pour les outils qui en ont besoin. */
+const TOOL_NOTES: Partial<Record<Tool, MessageKey>> = {
+  eraser: "tool.hint.eraser",
+  polygon: "tool.hint.poly",
+  polyline: "tool.hint.poly",
+  cloud: "tool.hint.poly",
+  measurePerimeter: "tool.hint.poly",
+  measureArea: "tool.hint.poly",
+  measureDistance: "tool.hint.measureDistance",
 };
 
 export function PropertiesPanel({ tab }: { tab: Tab }) {
@@ -220,14 +396,7 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
     const first = selected[0];
     const fields = selected.map(fieldsFor).reduce((acc, f) => acc.filter((x) => f.includes(x)));
     const cover = selected.some((a) => a.type === "text" && a.cover);
-    const title =
-      selected.length === 1
-        ? first.type === "text" && first.cover
-          ? t("annot.textEdit")
-          : first.type === "image" && first.signature
-            ? t("annot.signature")
-            : t(TYPE_LABEL[first.type])
-        : t("props.selection", { n: selected.length });
+    const title = selected.length === 1 ? t(annotationLabel(first)) : t("props.selection", { n: selected.length });
     body = (
       <>
         <h3 className="mb-4 font-semibold">{title}</h3>
@@ -270,6 +439,7 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
             {t("props.overlayNote")}
           </p>
         )}
+        {TOOL_NOTES[tool] && <p className="mb-4 text-[12px] leading-snug text-[var(--text-muted)]">{t(TOOL_NOTES[tool])}</p>}
         <Editor fields={TOOL_FIELDS[tool]!} values={style} highlight={tool === "highlight"} onChange={(patch) => setToolStyle(tool, patch)} />
       </>
     );
@@ -277,10 +447,5 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
     body = <p className="leading-relaxed text-[var(--text-muted)]">{t("props.empty")}</p>;
   }
 
-  return (
-    <aside aria-label={t("props.title")} className="scroll-thin flex w-[244px] shrink-0 flex-col overflow-y-auto border-l border-[var(--panel-border)] bg-[var(--panel-bg)]">
-      <div className="border-b border-[var(--panel-border)] px-4 py-2.5 text-[12px] font-semibold tracking-wide text-[var(--text-muted)] uppercase">{t("props.title")}</div>
-      <div className={cx("p-4")}>{body}</div>
-    </aside>
-  );
+  return <div className={cx("scroll-thin min-h-0 flex-1 overflow-y-auto p-4")}>{body}</div>;
 }

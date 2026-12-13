@@ -8,7 +8,19 @@ import { getTab, toast, useApp } from "../../state/store";
 import { exportInputFor } from "../system/save";
 import { backend } from "../system/backend";
 import { exportDocument } from "./client";
-import { loadPdf } from "../viewer/pdfjs";
+import { AnnotationMode, loadPdf } from "../viewer/pdfjs";
+import type { DocModel } from "../../state/types";
+
+export interface PrintOptions {
+  /** Index des pages à imprimer (null : toutes), dans l'ordre du document. */
+  pages: number[] | null;
+  /** « all » : document et annotations ; « document » : sans les annotations. */
+  content: "all" | "document";
+  /** « fit » : ajuster à la feuille ; « actual » : taille réelle. */
+  scale: "fit" | "actual";
+}
+
+export const DEFAULT_PRINT_OPTIONS: PrintOptions = { pages: null, content: "all", scale: "fit" };
 
 const PRINT_DPI = 150;
 let cancelled = false;
@@ -22,12 +34,14 @@ function clearPrintRoot(root: HTMLElement) {
   root.replaceChildren();
 }
 
-export async function printTab(tabId: string) {
+export async function printTab(tabId: string, options: PrintOptions = DEFAULT_PRINT_OPTIONS) {
   const tab = getTab(tabId);
   const root = document.getElementById("print-root");
   if (!tab || tab.status !== "ready" || !root || useApp.getState().print) return;
   cancelled = false;
-  const total = tab.model.pages.length;
+  const indices = (options.pages ?? tab.model.pages.map((_, i) => i)).filter((i) => i >= 0 && i < tab.model.pages.length);
+  const total = indices.length;
+  if (total === 0) return;
   useApp.setState({ print: { done: 0, total } });
   clearPrintRoot(root);
   try {
@@ -36,20 +50,37 @@ export async function printTab(tabId: string) {
       // Document chiffré : impossible à réécrire, on imprime le fichier tel quel.
       bytes = allSources(tabId)[0].bytes;
     } else {
-      bytes = (await exportDocument(exportInputFor(tab, tab.model, { flatten: true, flattenForms: true, embedEdits: false }))).bytes;
+      const pages = indices.map((i) => tab.model.pages[i]);
+      const ids = new Set(pages.map((p) => p.id));
+      const model: DocModel = {
+        pages,
+        annotations: options.content === "document" ? [] : tab.model.annotations.filter((a) => ids.has(a.pageId)),
+        formValues: tab.model.formValues,
+      };
+      bytes = (await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false }))).bytes;
     }
     const pdf = await loadPdf(bytes);
     try {
-      for (let i = 1; i <= pdf.numPages; i++) {
+      // Document chiffré : les pages choisies sont prises dans le fichier d'origine.
+      const numbers = tab.encrypted ? indices.map((i) => tab.model.pages[i].index + 1) : indices.map((_, i) => i + 1);
+      for (let n = 0; n < numbers.length; n++) {
         if (cancelled) return;
-        const page = await pdf.getPage(i);
-        const viewport = page.getViewport({ scale: PRINT_DPI / 72 });
+        const i = n + 1;
+        const page = await pdf.getPage(numbers[n]);
+        const extra = tab.encrypted ? tab.model.pages[indices[n]].rotation : 0;
+        const viewport = page.getViewport({ scale: PRINT_DPI / 72, rotation: (page.rotate + extra) % 360 });
         const canvas = document.createElement("canvas");
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("Canvas");
-        await page.render({ canvas: null, canvasContext: ctx, viewport, intent: "print" }).promise;
+        await page.render({
+          canvas: null,
+          canvasContext: ctx,
+          viewport,
+          intent: "print",
+          annotationMode: options.content === "document" ? AnnotationMode.DISABLE : AnnotationMode.ENABLE,
+        }).promise;
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
         canvas.width = 0;
         page.cleanup();
@@ -59,8 +90,13 @@ export async function printTab(tabId: string) {
         img.alt = "";
         // Format de la page (portrait ou paysage) pour le pilote d'impression.
         img.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
+        if (options.scale === "actual") {
+          // Taille réelle : largeur de la page en millimètres.
+          img.style.width = `${((viewport.width * 72) / PRINT_DPI) * (25.4 / 72)}mm`;
+          img.className = "actual-size";
+        }
         root.append(img);
-        useApp.setState({ print: { done: i, total: pdf.numPages } });
+        useApp.setState({ print: { done: i, total } });
       }
     } finally {
       await pdf.loadingTask.destroy();

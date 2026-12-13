@@ -142,3 +142,29 @@ pub fn app_paths<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> A
             .map(|p| p.to_string_lossy().into_owned()),
     }
 }
+
+/// Ouvre un lien externe d'un document (web ou messagerie) dans l'application du système,
+/// après confirmation dans l'interface. Les autres schémas (fichiers, programmes) sont refusés.
+#[tauri::command]
+pub fn open_url(url: String) -> CmdResult<()> {
+    if !goliath_core::links::is_safe_external_url(&url) {
+        return Err(CoreError::new(ErrorCode::NotAllowed, "Adresse refusée"));
+    }
+    #[cfg(windows)]
+    let spawned = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // Pas d'interpréteur de commandes : l'adresse est passée telle quelle au gestionnaire
+        // de protocoles du shell.
+        std::process::Command::new("rundll32")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(&url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let spawned = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawned = std::process::Command::new("xdg-open").arg(&url).spawn();
+    spawned.map(|_| ()).map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))
+}

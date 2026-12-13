@@ -24,6 +24,7 @@
     "allow-write-pdf-in-folder",
     "allow-backup-file",
     "allow-take-launch-files",
+    "allow-export-file",
     "allow-autosave-write",
     "allow-autosave-read",
     "allow-autosave-list",
@@ -43,6 +44,7 @@
     "allow-restart-app",
     "allow-updater-configured",
     "allow-open-default-apps-settings",
-    "allow-app-paths"
+    "allow-app-paths",
+    "allow-open-url"
   ]
 }

@@ -19,6 +19,7 @@ import {
 } from "pdf-lib";
 import { base64ToBytes, bytesToBase64 } from "../../lib/bytes";
 import type { Annotation, DocModel, ImageAsset } from "../../state/types";
+import { sanitizeScale } from "../annotations/measure";
 import { collectGarbage } from "./gc";
 import type { AssetInput } from "./painter";
 
@@ -58,6 +59,39 @@ export function serializeEdits(model: DocModel, assets: Record<string, AssetInpu
   return new TextEncoder().encode(JSON.stringify(file));
 }
 
+const KNOWN_TYPES = new Set<string>([
+  "highlight", "underline", "strikeout", "ink", "rect", "ellipse", "arrow", "line", "note", "text", "image",
+  "polygon", "polyline", "cloud", "measure", "stamp", "mark", "caret",
+]);
+
+const isPoint = (p: unknown): boolean => !!p && typeof p === "object" && Number.isFinite((p as { x: unknown }).x) && Number.isFinite((p as { y: unknown }).y);
+
+/** Vérifie une annotation lue dans un fichier (types connus, sommets, échelle, réponses). */
+function normalizeStored(raw: object): StoredAnnotation | null {
+  const a: Record<string, unknown> = { ...raw };
+  const type = a.type;
+  if (typeof a.id !== "string" || typeof a.pageIndex !== "number" || typeof type !== "string" || !KNOWN_TYPES.has(type)) return null;
+  if (type === "polygon" || type === "polyline" || type === "cloud" || type === "measure") {
+    if (!Array.isArray(a.points) || a.points.length < 2 || !a.points.every(isPoint)) return null;
+  }
+  if (type === "measure") {
+    if (typeof a.kind !== "string" || !["distance", "perimeter", "area"].includes(a.kind)) return null;
+    a.scale = sanitizeScale(a.scale);
+  }
+  if (type === "stamp" && typeof a.label !== "string") return null;
+  if (type === "caret" && !isPoint(a.at)) return null;
+  if (type === "text" && a.callout != null && !isPoint(a.callout)) a.callout = null;
+  if (a.replies !== undefined) {
+    a.replies = Array.isArray(a.replies)
+      ? a.replies
+          .filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && typeof r.id === "string" && typeof r.text === "string")
+          .map((r) => ({ id: r.id, text: r.text, createdAt: Number(r.createdAt) || 0, ...(typeof r.author === "string" ? { author: r.author } : {}) }))
+      : undefined;
+  }
+  if (a.comment !== undefined && typeof a.comment !== "string") a.comment = undefined;
+  return a as unknown as StoredAnnotation;
+}
+
 export interface ImportedEdits {
   annotations: StoredAnnotation[];
   assets: { id: string; mime: ImageAsset["mime"]; bytes: Uint8Array }[];
@@ -68,7 +102,10 @@ export function parseEdits(bytes: Uint8Array): ImportedEdits | null {
     const file = JSON.parse(new TextDecoder().decode(bytes)) as EditsFile;
     if (file?.format !== FORMAT || !Array.isArray(file.annotations)) return null;
     return {
-      annotations: file.annotations.filter((a) => typeof a?.id === "string" && typeof a.pageIndex === "number"),
+      annotations: file.annotations.flatMap((a) => {
+        const ok = a && typeof a === "object" ? normalizeStored(a) : null;
+        return ok ? [ok] : [];
+      }),
       assets: Object.entries(file.assets ?? {}).map(([id, v]) => ({ id, mime: v.mime, bytes: base64ToBytes(v.data) })),
     };
   } catch {

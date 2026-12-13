@@ -27,13 +27,27 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 ## Fonctionnalités
 
 **Lecture**
-- Défilement continu, rendu progressif dans un Web Worker ; les pages hors de l'écran sont
-  libérées, ce qui garde la lecture fluide sur des documents de plusieurs centaines de pages.
-- Miniatures et sommaire (signets du PDF).
-- Zoom : ajuster à la largeur, à la page, de 25 à 400 %, Ctrl + molette ; aller à une page.
-- Recherche plein texte (insensible aux accents) avec surlignage des résultats.
-- Sélection et copie du texte.
-- Mode présentation plein écran (F5).
+- Défilement continu ou page par page, pages seules ou deux pages côte à côte (avec ou sans
+  couverture à part). Le rendu se fait progressivement dans un Web Worker et les pages hors de
+  l'écran sont libérées : la lecture reste fluide sur des documents de plusieurs centaines de
+  pages.
+- Panneau latéral : miniatures, sommaire (signets du PDF), pièces jointes (un PDF joint s'ouvre
+  dans un onglet, les autres fichiers s'enregistrent sur l'ordinateur) et calques (on masque ou
+  affiche des parties des pages sans modifier le document).
+- Zoom : ajuster à la largeur ou à la page, de 25 à 600 %, Ctrl + molette, zoom sur une zone ;
+  outil Main pour déplacer la page ; aller à une page, première et dernière page.
+- Liens du PDF : un lien interne mène à sa destination, un lien externe demande une confirmation
+  avant d'ouvrir le navigateur. Vue précédente et vue suivante (Alt + ← / Alt + →, ou Cmd+[ /
+  Cmd+] sur macOS).
+- Recherche plein texte (insensible aux accents), en option sensible à la casse ou limitée aux
+  mots entiers, avec surlignage et liste des résultats accompagnés de leur contexte.
+- Sélection et copie du texte ; capture d'une zone comme image ; enregistrement de tout le texte
+  du document dans un fichier `.txt`.
+- Couleurs de page (sépia, nuit), grille, mode lecture (Ctrl+H, ou Cmd+Ctrl+H sur macOS : seul
+  le document reste affiché), défilement automatique, mode présentation plein écran (F5).
+- Lecture à voix haute de la page ou du document, avec pause et arrêt.
+- Propriétés du document : titre, auteur, dates, application d'origine, format des pages,
+  version PDF, balisage, formulaires, pièces jointes…
 
 **Création**
 - Nouveau document (Ctrl+N, Fichier > Nouveau document… ou bouton de l'écran d'accueil) : pages
@@ -42,15 +56,30 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   d'édition, puis on l'enregistre ; le premier enregistrement demande où écrire le fichier.
 - Un document neuf qui n'a pas été modifié se ferme sans confirmation.
 
+**Commentaires et révision**
+- Annotations de texte : surlignage, soulignement, barré, insertion de texte (signe ^) et
+  remplacement de texte (texte barré plus texte proposé).
+- Notes, texte libre, zones de texte encadrées et légendes avec flèche de rappel.
+- Dessin à main levée avec gomme (elle efface une partie d'un tracé), rectangle, cercle, ligne,
+  flèche, polygone, ligne brisée et nuage. Maj contraint les angles à 45° ; les sommets se
+  déplacent un à un.
+- Tampons : APPROUVÉ, REFUSÉ, BROUILLON, CONFIDENTIEL, REÇU, PAYÉ…, des versions datées et des
+  tampons personnalisés.
+- Mesures : distance, périmètre et aire, avec une échelle réglable (par exemple 1 cm = 2 m).
+- Panneau Commentaires : liste par page, recherche, filtres par statut et par auteur, réponses,
+  statut de révision (accepté, refusé, annulé, terminé). Un clic sur un commentaire l'affiche dans
+  la page.
+- Les annotations sont enregistrées comme annotations PDF standard : les autres lecteurs PDF les
+  affichent, avec les réponses, les statuts et les étiquettes de mesure.
+
 **Édition**
-- Annotations : surlignage, soulignement, barré, notes, dessin à main levée, rectangle, ellipse,
-  flèche.
 - Texte libre (police, taille, couleur), déplaçable et redimensionnable.
 - Images et signatures (dessinées ou importées), avec signatures enregistrées pour les réutiliser.
 - « Modifier le texte existant » : la nouvelle version du texte est posée **en surimpression** sur
   l'ancienne (un cache de la couleur du fond, puis le nouveau texte). Le texte d'origine reste dans
   le fichier ; l'interface l'indique.
-- Remplissage des formulaires (AcroForm).
+- Remplissage des formulaires (AcroForm), et marques pour les formulaires papier (coche, croix,
+  point).
 - Pages : réordonner (glisser-déposer), pivoter, supprimer, dupliquer, insérer une page blanche.
 - Fusion de plusieurs PDF, découpage, extraction de pages.
 - Annuler / rétablir : Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Maj+Z sur macOS).
@@ -71,7 +100,8 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   Fichier > Ouvrir.
 - Menu natif (Fichier, Édition, Affichage, Outils, Fenêtre, Aide, et le menu « Goliath » sur macOS).
 - Fichiers récents ; onglets, qu'on peut détacher dans une nouvelle fenêtre.
-- Impression par la boîte de dialogue du système.
+- Impression : toutes les pages, la page actuelle ou une sélection (ex. 1-3, 5), avec ou sans les
+  annotations, ajustée à la feuille ou en taille réelle, puis boîte de dialogue du système.
 - Taille et position de la fenêtre restaurées ; thème clair ou sombre qui suit le système.
 - Interface en français ou en anglais ; navigation au clavier et attributs ARIA ; aide des
   raccourcis (F1).
@@ -91,6 +121,11 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   est refusé.
 - La politique de sécurité du contenu (CSP) de `src-tauri/tauri.conf.json` interdit tout
   chargement externe.
+- Un lien externe contenu dans un PDF ne s'ouvre qu'après confirmation, dans le navigateur du
+  système (seules les adresses `http`, `https` et `mailto` sont acceptées). Goliath lui-même ne
+  se connecte pas à cette adresse.
+- La lecture à voix haute n'utilise que les voix installées sur l'ordinateur ; le texte n'est
+  envoyé à aucun service de synthèse vocale.
 
 ## Prérequis
 
@@ -423,9 +458,10 @@ Contenu du dossier :
 │   ├── app/                     structure : onglets, barre d'outils, panneaux, dialogues
 │   ├── components/              composants d'interface communs (boutons, dialogues, menus)
 │   ├── features/
-│   │   ├── viewer/              rendu PDF.js, défilement virtualisé, zoom, recherche, présentation
-│   │   ├── annotations/         outils d'annotation, texte libre, images, signatures, surimpression
-│   │   ├── pages/               miniatures, opérations sur les pages, fusion, découpage, extraction
+│   │   ├── viewer/              rendu PDF.js, défilement virtualisé, zoom, recherche, liens, lecture, présentation
+│   │   ├── annotations/         outils d'annotation, formes, tampons, mesures, images, signatures, surimpression
+│   │   ├── comments/            panneau Commentaires : liste, filtres, réponses, statuts
+│   │   ├── pages/               miniatures, pièces jointes, calques, opérations sur les pages, fusion, découpage
 │   │   ├── forms/               formulaires AcroForm
 │   │   ├── export/              fusion du calque d'édition avec pdf-lib (Web Worker), impression
 │   │   └── system/              fichiers, menus, raccourcis, sauvegarde automatique, mises à jour
@@ -464,3 +500,9 @@ temporaire, puis remplacement.
   charge ; seuls les formulaires AcroForm le sont.
 - Les annotations d'autres logiciels sont affichées et conservées, mais seules celles créées
   par Goliath sont modifiables.
+- Les miniatures montrent toujours tous les calques, même ceux masqués dans la page.
+- **Fonctions volontairement absentes.** Goliath fonctionne hors ligne : il n'offre ni partage en
+  ligne, ni demande de signature électronique à distance, ni stockage dans le cloud, ni
+  conversion en ligne, ni assistant d'intelligence artificielle. Il ne fait pas non plus de
+  reconnaissance de caractères (OCR), de caviardage, de comparaison de documents, de création de
+  formulaires ni de chiffrement par mot de passe.

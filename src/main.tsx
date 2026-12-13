@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { loadPrefs, startPrefsPersistence, usePrefs } from "./state/prefs";
 import { useApp } from "./state/store";
 import * as documents from "./features/system/documents";
@@ -12,7 +13,9 @@ async function boot() {
   startPrefsPersistence();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App />
+      <ErrorBoundary scope="app">
+        <App />
+      </ErrorBoundary>
     </StrictMode>,
   );
   await startIntegration();

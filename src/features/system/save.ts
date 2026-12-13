@@ -36,7 +36,7 @@ export function exportInputFor(tab: Tab, model: DocModel = tab.model, options?: 
     baseKey: res.baseKey && res.sources.has(res.baseKey) ? res.baseKey : null,
     model,
     assets,
-    options: { flatten: prefs.flattenOnSave, author: prefs.author || undefined, ...options },
+    options: { flatten: prefs.flattenOnSave, author: prefs.author || undefined, lang: prefs.language, ...options },
   };
 }
 

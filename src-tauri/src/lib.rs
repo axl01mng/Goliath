@@ -140,6 +140,7 @@ pub fn run() {
             files::write_pdf_in_folder,
             files::backup_file,
             files::take_launch_files,
+            files::export_file,
             autosave::autosave_write,
             autosave::autosave_read,
             autosave::autosave_list,
@@ -160,6 +161,7 @@ pub fn run() {
             app_cmd::updater_configured,
             app_cmd::open_default_apps_settings,
             app_cmd::app_paths,
+            app_cmd::open_url,
         ])
         .build(tauri::generate_context!())
         .expect("impossible de démarrer Goliath");

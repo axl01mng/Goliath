@@ -1,55 +1,137 @@
 import {
+  BookOpen,
+  BookOpenText,
+  Camera,
+  Check,
   ChevronDown,
   ChevronUp,
   Circle,
+  Cloud,
+  Dot,
+  DraftingCompass,
   Ellipsis,
+  Eraser,
   FolderOpen,
+  Hand,
   Highlighter,
   ImagePlus,
+  MessageSquareQuote,
+  MessagesSquare,
   MousePointer2,
   MoveUpRight,
   PanelLeft,
   PanelRight,
+  Pentagon,
   PenLine,
   Presentation,
   Printer,
+  Proportions,
   Redo2,
+  Replace,
+  Ruler,
   Save,
+  Scan,
   Search,
   Signature,
+  Slash,
   Square,
+  SquareDashedText,
+  Stamp,
   StickyNote,
   Strikethrough,
   TextCursorInput,
   Type,
   Underline,
   Undo2,
+  Waypoints,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT, type MessageKey } from "../i18n";
 import { usePrefs } from "../state/prefs";
-import { isDirty, useActiveTab, useApp } from "../state/store";
+import { isDirty, toolStyle, useActiveTab, useApp } from "../state/store";
 import type { Tool } from "../state/types";
 import { cx, IconButton, Separator } from "../components/ui";
-import { runCommand } from "../features/system/commands";
+import { MenuButton, ToolGroupButton, type MenuEntry } from "../components/Menu";
+import { CUSTOM_STAMP, STAMP_PRESETS, stampPreset } from "../features/annotations/stamps";
+import { chooseStamp, runCommand, TOOL_COMMANDS } from "../features/system/commands";
 import { shortcutLabel } from "../features/system/shortcuts";
 import { goToPage, onFocusRequest } from "../features/viewer/viewerEvents";
 import { ZOOM_STEPS } from "../features/viewer/layout";
 
-const TOOLS: { tool: Tool; command: string; label: MessageKey; icon: ReactNode }[] = [
-  { tool: "select", command: "tool_select", label: "tool.select", icon: <MousePointer2 size={17} /> },
-  { tool: "highlight", command: "tool_highlight", label: "tool.highlight", icon: <Highlighter size={17} /> },
-  { tool: "underline", command: "tool_underline", label: "tool.underline", icon: <Underline size={17} /> },
-  { tool: "strikeout", command: "tool_strikeout", label: "tool.strikeout", icon: <Strikethrough size={17} /> },
-  { tool: "note", command: "tool_note", label: "tool.note", icon: <StickyNote size={17} /> },
-  { tool: "ink", command: "tool_ink", label: "tool.ink", icon: <PenLine size={17} /> },
-  { tool: "rect", command: "tool_rect", label: "tool.rect", icon: <Square size={17} /> },
-  { tool: "ellipse", command: "tool_ellipse", label: "tool.ellipse", icon: <Circle size={17} /> },
-  { tool: "arrow", command: "tool_arrow", label: "tool.arrow", icon: <MoveUpRight size={17} /> },
-  { tool: "text", command: "tool_text", label: "tool.text", icon: <Type size={17} /> },
-  { tool: "editText", command: "tool_edit_text", label: "tool.editText", icon: <TextCursorInput size={17} /> },
+interface ToolDef {
+  tool: Tool;
+  label: MessageKey;
+  icon: ReactNode;
+}
+
+const COMMAND_OF = Object.fromEntries(Object.entries(TOOL_COMMANDS).map(([command, tool]) => [tool, command])) as Partial<Record<Tool, string>>;
+
+const icon = (node: ReactNode) => node;
+
+/** Groupes d'outils : le bouton affiche le dernier outil choisi dans le groupe. */
+const GROUPS: { id: string; label: MessageKey; tools: ToolDef[] }[] = [
+  {
+    id: "markup",
+    label: "toolbar.group.markup",
+    tools: [
+      { tool: "highlight", label: "tool.highlight", icon: icon(<Highlighter size={17} />) },
+      { tool: "underline", label: "tool.underline", icon: icon(<Underline size={17} />) },
+      { tool: "strikeout", label: "tool.strikeout", icon: icon(<Strikethrough size={17} />) },
+      { tool: "replace", label: "tool.replace", icon: icon(<Replace size={17} />) },
+      { tool: "caret", label: "tool.caret", icon: icon(<ChevronUp size={17} />) },
+    ],
+  },
+  {
+    id: "text",
+    label: "toolbar.group.text",
+    tools: [
+      { tool: "text", label: "tool.text", icon: icon(<Type size={17} />) },
+      { tool: "textbox", label: "tool.textbox", icon: icon(<SquareDashedText size={17} />) },
+      { tool: "callout", label: "tool.callout", icon: icon(<MessageSquareQuote size={17} />) },
+    ],
+  },
+  {
+    id: "draw",
+    label: "toolbar.group.draw",
+    tools: [
+      { tool: "ink", label: "tool.ink", icon: icon(<PenLine size={17} />) },
+      { tool: "eraser", label: "tool.eraser", icon: icon(<Eraser size={17} />) },
+    ],
+  },
+  {
+    id: "shapes",
+    label: "toolbar.group.shapes",
+    tools: [
+      { tool: "rect", label: "tool.rect", icon: icon(<Square size={17} />) },
+      { tool: "ellipse", label: "tool.ellipse", icon: icon(<Circle size={17} />) },
+      { tool: "line", label: "tool.line", icon: icon(<Slash size={17} />) },
+      { tool: "arrow", label: "tool.arrow", icon: icon(<MoveUpRight size={17} />) },
+      { tool: "polygon", label: "tool.polygon", icon: icon(<Pentagon size={17} />) },
+      { tool: "polyline", label: "tool.polyline", icon: icon(<Waypoints size={17} />) },
+      { tool: "cloud", label: "tool.cloud", icon: icon(<Cloud size={17} />) },
+    ],
+  },
+  {
+    id: "fill",
+    label: "toolbar.group.fill",
+    tools: [
+      { tool: "check", label: "tool.check", icon: icon(<Check size={17} />) },
+      { tool: "cross", label: "tool.cross", icon: icon(<X size={17} />) },
+      { tool: "dot", label: "tool.dot", icon: icon(<Dot size={17} strokeWidth={5} />) },
+    ],
+  },
+  {
+    id: "measure",
+    label: "toolbar.group.measure",
+    tools: [
+      { tool: "measureDistance", label: "tool.measureDistance", icon: icon(<Ruler size={17} />) },
+      { tool: "measurePerimeter", label: "tool.measurePerimeter", icon: icon(<DraftingCompass size={17} />) },
+      { tool: "measureArea", label: "tool.measureArea", icon: icon(<Proportions size={17} />) },
+    ],
+  },
 ];
 
 function PageInput({ page, count, tabId }: { page: number; count: number; tabId: string }) {
@@ -69,7 +151,7 @@ function PageInput({ page, count, tabId }: { page: number; count: number; tabId:
   );
   const submit = () => {
     const n = Number.parseInt(value, 10);
-    if (Number.isFinite(n) && n >= 1 && n <= count) goToPage({ tabId, page: n - 1 });
+    if (Number.isFinite(n) && n >= 1 && n <= count) goToPage({ tabId, page: n - 1, record: true });
     else setValue(String(page + 1));
   };
   return (
@@ -118,7 +200,7 @@ function ZoomSelect({ zoom, fit }: { zoom: number; fit: "width" | "page" | null 
           if (tab) useApp.getState().updateTab(tab.id, (x) => ({ view: { ...x.view, zoom: Number(v), fit: null } }));
         }
       }}
-      className="h-7 w-[158px] rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1 text-[12.5px] tabular-nums"
+      className="h-7 w-[112px] rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1 text-[12.5px] tabular-nums"
     >
       <option value="custom">{Math.round(zoom * 100)} %</option>
       <option value="width">{t("toolbar.fitWidth")}</option>
@@ -132,76 +214,103 @@ function ZoomSelect({ zoom, fit }: { zoom: number; fit: "width" | "page" | null 
   );
 }
 
-/** Commandes du menu « Plus » précédées d'un séparateur. */
-const SEPARATED = new Set(["rotate_ccw", "merge", "save_as"]);
+/** Entrée de menu qui exécute une commande (raccourci affiché). */
+function commandEntry(command: string, label: string, extra: Partial<MenuEntry> = {}): MenuEntry {
+  return { id: command, label, shortcut: shortcutLabel(command) || undefined, onSelect: () => runCommand(command), ...extra };
+}
 
-function MoreMenu() {
+function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
-  const items: [string, MessageKey][] = [
-    ["new_document", "newDoc.menu"],
-    ["rotate_ccw", "sidebar.rotateLeft"],
-    ["rotate_cw", "sidebar.rotateRight"],
-    ["insert_blank", "sidebar.insertBlank"],
-    ["duplicate_page", "sidebar.duplicate"],
-    ["delete_page", "sidebar.delete"],
-    ["merge", "merge.title"],
-    ["split", "split.title"],
-    ["extract", "extract.title"],
-    ["save_as", "toolbar.saveAs"],
-    ["detach_tab", "tabs.detach"],
-    ["shortcuts", "shortcuts.title"],
-    ["preferences", "prefs.title"],
-    ["about", "about.title"],
+  const reading = useApp((s) => s.reading);
+  const items: MenuEntry[] = [
+    commandEntry("new_document", t("newDoc.menu")),
+    commandEntry("doc_properties", t("docProps.title"), { separator: true, disabled: !ready }),
+    commandEntry("save_text", t("menu.saveText"), { disabled: !ready }),
+    reading
+      ? commandEntry("read_stop", t("speech.stop"))
+      : commandEntry("read_page", t("speech.readPage"), { disabled: !ready }),
+    ...(reading ? [] : [commandEntry("read_document", t("speech.readDocument"), { disabled: !ready })]),
+    commandEntry("rotate_ccw", t("sidebar.rotateLeft"), { separator: true, disabled: locked }),
+    commandEntry("rotate_cw", t("sidebar.rotateRight"), { disabled: locked }),
+    commandEntry("insert_blank", t("sidebar.insertBlank"), { disabled: locked }),
+    commandEntry("duplicate_page", t("sidebar.duplicate"), { disabled: locked }),
+    commandEntry("delete_page", t("sidebar.delete"), { disabled: locked }),
+    commandEntry("merge", t("merge.title"), { separator: true }),
+    commandEntry("split", t("split.title"), { disabled: !ready }),
+    commandEntry("extract", t("extract.title"), { disabled: !ready }),
+    commandEntry("save_as", t("toolbar.saveAs"), { separator: true, disabled: !ready }),
+    commandEntry("detach_tab", t("tabs.detach"), { disabled: !ready }),
+    commandEntry("shortcuts", t("shortcuts.title")),
+    commandEntry("preferences", t("prefs.title")),
+    commandEntry("about", t("about.title")),
+  ];
+  return <MenuButton label={t("toolbar.more")} icon={<Ellipsis size={17} />} items={items} width="w-64" />;
+}
+
+function DisplayMenu({ ready, tabId }: { ready: boolean; tabId: string }) {
+  const t = useT();
+  const tool = useApp((s) => s.tool);
+  const scrollMode = usePrefs((s) => s.scrollMode);
+  const spreadMode = usePrefs((s) => s.spreadMode);
+  const pageTheme = usePrefs((s) => s.pageTheme);
+  const showGrid = usePrefs((s) => s.showGrid);
+  const autoScroll = useApp((s) => s.autoScroll);
+  const items: MenuEntry[] = [
+    commandEntry("scroll_continuous", t("view.scrollContinuous"), { checked: scrollMode === "continuous", heading: t("prefs.scrollMode") }),
+    commandEntry("scroll_page", t("view.scrollPage"), { checked: scrollMode === "page" }),
+    commandEntry("spread_none", t("view.spreadNone"), { checked: spreadMode === "none", separator: true, heading: t("prefs.spreadMode") }),
+    commandEntry("spread_pairs", t("view.spreadPairs"), { checked: spreadMode === "pairs" }),
+    commandEntry("spread_cover", t("view.spreadCover"), { checked: spreadMode === "cover" }),
+    commandEntry("page_theme_normal", t("view.pageTheme.normal"), { checked: pageTheme === "normal", separator: true, heading: t("prefs.pageTheme") }),
+    commandEntry("page_theme_sepia", t("view.pageTheme.sepia"), { checked: pageTheme === "sepia" }),
+    commandEntry("page_theme_night", t("view.pageTheme.night"), { checked: pageTheme === "night" }),
+    commandEntry("toggle_grid", t("view.grid"), { checked: showGrid, separator: true }),
+    commandEntry("tool_zoom_area", t("tool.zoomArea"), { checked: tool === "zoomArea", separator: true, icon: <Scan size={15} /> }),
+    commandEntry("tool_snapshot", t("tool.snapshot"), { checked: tool === "snapshot", icon: <Camera size={15} /> }),
+    commandEntry("read_mode", t("view.readMode"), { checked: false, separator: true, icon: <BookOpenText size={15} /> }),
+    commandEntry("presentation", t("toolbar.presentation"), { checked: false, icon: <Presentation size={15} /> }),
+    commandEntry("auto_scroll", t("view.autoScroll"), { checked: autoScroll === tabId }),
+    commandEntry("nav_back", t("view.navBack"), { separator: true }),
+    commandEntry("nav_forward", t("view.navForward")),
+  ];
+  return <MenuButton label={t("toolbar.display")} icon={<BookOpen size={17} />} items={items} width="w-72" disabled={!ready} />;
+}
+
+function StampButton({ active, disabled }: { active: boolean; disabled: boolean }) {
+  const t = useT();
+  usePrefs((s) => s.toolStyles.stamp); // rafraîchit le libellé du modèle choisi
+  const current = toolStyle("stamp").stampPreset ?? "";
+  const preset = stampPreset(current);
+  const name = preset ? t(preset.label) : t("stamp.custom");
+  const items: MenuEntry[] = [
+    ...STAMP_PRESETS.map((p, i) => ({
+      id: p.id,
+      label: p.dated ? t("stamp.datedName", { name: t(p.label) }) : t(p.label),
+      checked: current === p.id,
+      separator: i > 0 && p.dated && !STAMP_PRESETS[i - 1].dated,
+      icon: <span className="block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />,
+      onSelect: () => chooseStamp(p.id),
+    })),
+    {
+      id: CUSTOM_STAMP,
+      label: t("stamp.custom"),
+      checked: !preset,
+      separator: true,
+      icon: <span className="block h-2.5 w-2.5 rounded-sm border border-current" />,
+      onSelect: () => chooseStamp(CUSTOM_STAMP),
+    },
   ];
   return (
-    <div ref={ref} className="relative">
-      <IconButton label={t("toolbar.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Ellipsis size={17} />
-      </IconButton>
-      {open && (
-        <div
-          role="menu"
-          className="fade-in absolute top-9 right-0 z-40 w-60 rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg)] py-1 shadow-xl"
-          onKeyDown={(e) => {
-            const list = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
-            const index = list.indexOf(document.activeElement as HTMLElement);
-            if (e.key === "ArrowDown") list[(index + 1) % list.length]?.focus();
-            else if (e.key === "ArrowUp") list[(index - 1 + list.length) % list.length]?.focus();
-            else if (e.key === "Escape") setOpen(false);
-            else return;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        >
-          {items.map(([command, label], i) => (
-            <button
-              key={command}
-              type="button"
-              role="menuitem"
-              autoFocus={i === 0}
-              className={cx("flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-black/5 focus:bg-black/5 focus:outline-none dark:hover:bg-white/10 dark:focus:bg-white/10", SEPARATED.has(command) && "mt-1 border-t border-[var(--panel-border)] pt-2")}
-              onClick={() => {
-                setOpen(false);
-                runCommand(command);
-              }}
-            >
-              <span>{t(label)}</span>
-              <span className="text-[11px] text-[var(--text-muted)]">{shortcutLabel(command)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <ToolGroupButton
+      label={`${t("tool.stamp")} — ${name}`}
+      groupLabel={t("toolbar.group.stamps")}
+      shortcut={shortcutLabel("tool_stamp")}
+      icon={<Stamp size={17} />}
+      active={active}
+      disabled={disabled}
+      onClick={() => runCommand("tool_stamp")}
+      items={items}
+    />
   );
 }
 
@@ -212,10 +321,30 @@ export function Toolbar() {
   const searchOpen = useApp((s) => s.search.open);
   const sidebarOpen = usePrefs((s) => s.sidebarOpen);
   const propertiesOpen = usePrefs((s) => s.propertiesOpen);
+  const rightPanel = usePrefs((s) => s.rightPanel);
+  // Dernier outil choisi dans chaque groupe.
+  const [lastInGroup, setLastInGroup] = useState<Record<string, Tool>>({});
+  useEffect(() => {
+    const group = GROUPS.find((g) => g.tools.some((d) => d.tool === tool));
+    if (group && lastInGroup[group.id] !== tool) setLastInGroup((m) => ({ ...m, [group.id]: tool }));
+  }, [tool, lastInGroup]);
   if (!tab) return null;
   const ready = tab.status === "ready";
   const locked = !ready || tab.encrypted;
   const count = tab.model.pages.length;
+
+  const plainTool = (id: Tool, label: MessageKey, node: ReactNode, viewTool = false) => (
+    <IconButton
+      key={id}
+      label={t(label)}
+      shortcut={shortcutLabel(COMMAND_OF[id] ?? "")}
+      active={tool === id}
+      disabled={viewTool ? !ready && id !== "select" : locked}
+      onClick={() => runCommand(COMMAND_OF[id]!)}
+    >
+      {node}
+    </IconButton>
+  );
 
   return (
     <div role="toolbar" aria-label={t("toolbar.label")} className="flex h-11 shrink-0 items-center gap-0.5 border-b border-[var(--panel-border)] bg-[var(--panel-bg)] px-2">
@@ -242,43 +371,73 @@ export function Toolbar() {
       <Separator />
 
       <div role="group" aria-label={t("toolbar.tools")} className="scroll-thin flex min-w-0 shrink items-center gap-0.5 overflow-x-auto">
-        {TOOLS.map(({ tool: id, command, label, icon }) => (
-          <IconButton
-            key={id}
-            label={t(label)}
-            shortcut={shortcutLabel(command)}
-            active={tool === id}
-            disabled={id !== "select" && locked}
-            onClick={() => runCommand(command)}
-          >
-            {icon}
-          </IconButton>
-        ))}
-        <IconButton label={t("tool.image")} onClick={() => runCommand("add_image")} disabled={locked}>
-          <ImagePlus size={17} />
-        </IconButton>
-        <IconButton label={t("tool.signature")} onClick={() => runCommand("add_signature")} disabled={locked}>
-          <Signature size={17} />
-        </IconButton>
+        {plainTool("select", "tool.select", <MousePointer2 size={17} />, true)}
+        {plainTool("hand", "tool.hand", <Hand size={17} />, true)}
+        <Separator />
+        {plainTool("note", "tool.note", <StickyNote size={17} />)}
+        {GROUPS.map((group) => {
+          const shown = group.tools.find((d) => d.tool === tool) ?? group.tools.find((d) => d.tool === lastInGroup[group.id]) ?? group.tools[0];
+          const command = COMMAND_OF[shown.tool]!;
+          const button = (
+            <ToolGroupButton
+              key={group.id}
+              label={t(shown.label)}
+              groupLabel={t(group.label)}
+              shortcut={shortcutLabel(command)}
+              icon={shown.icon}
+              active={group.tools.some((d) => d.tool === tool)}
+              disabled={locked}
+              onClick={() => runCommand(command)}
+              items={[
+                ...group.tools.map((d) => ({
+                  id: d.tool,
+                  label: t(d.label),
+                  icon: d.icon,
+                  checked: tool === d.tool,
+                  shortcut: shortcutLabel(COMMAND_OF[d.tool]!) || undefined,
+                  onSelect: () => runCommand(COMMAND_OF[d.tool]!),
+                })),
+                ...(group.id === "fill"
+                  ? [
+                      { id: "add_signature", label: t("tool.signature"), icon: <Signature size={17} />, checked: false, separator: true, onSelect: () => runCommand("add_signature") },
+                      { id: "add_image", label: t("tool.image"), icon: <ImagePlus size={17} />, checked: false, onSelect: () => runCommand("add_image") },
+                    ]
+                  : []),
+              ]}
+            />
+          );
+          // Le tampon se place après les formes, la signature et l'image après les marques.
+          if (group.id === "shapes") return [button, <StampButton key="stamp" active={tool === "stamp"} disabled={locked} />];
+          if (group.id === "fill")
+            return [
+              button,
+              <IconButton key="signature" label={t("tool.signature")} onClick={() => runCommand("add_signature")} disabled={locked}>
+                <Signature size={17} />
+              </IconButton>,
+            ];
+          return button;
+        })}
+        {plainTool("editText", "tool.editText", <TextCursorInput size={17} />)}
       </div>
 
       <div className="flex-1" />
 
       {ready && count > 0 && (
         <>
-          <IconButton label={t("toolbar.prevPage")} onClick={() => goToPage({ tabId: tab.id, page: Math.max(0, tab.view.page - 1) })} disabled={tab.view.page <= 0}>
+          <IconButton label={t("toolbar.prevPage")} shortcut={shortcutLabel("prev_page")} onClick={() => runCommand("prev_page")} disabled={tab.view.page <= 0}>
             <ChevronUp size={17} />
           </IconButton>
           <PageInput page={Math.min(tab.view.page, count - 1)} count={count} tabId={tab.id} />
-          <IconButton label={t("toolbar.nextPage")} onClick={() => goToPage({ tabId: tab.id, page: Math.min(count - 1, tab.view.page + 1) })} disabled={tab.view.page >= count - 1}>
+          <IconButton label={t("toolbar.nextPage")} shortcut={shortcutLabel("next_page")} onClick={() => runCommand("next_page")} disabled={tab.view.page >= count - 1}>
             <ChevronDown size={17} />
           </IconButton>
           <Separator />
-          <IconButton label={t("toolbar.zoomOut")} shortcut={shortcutLabel("zoom_out")} onClick={() => runCommand("zoom_out")}>
+          {/* Boutons − / + masqués sur les fenêtres étroites : la liste, Ctrl + molette et Ctrl ± suffisent. */}
+          <IconButton className="max-[1399px]:hidden" label={t("toolbar.zoomOut")} shortcut={shortcutLabel("zoom_out")} onClick={() => runCommand("zoom_out")}>
             <ZoomOut size={17} />
           </IconButton>
           <ZoomSelect zoom={tab.view.zoom} fit={tab.view.fit} />
-          <IconButton label={t("toolbar.zoomIn")} shortcut={shortcutLabel("zoom_in")} onClick={() => runCommand("zoom_in")}>
+          <IconButton className="max-[1399px]:hidden" label={t("toolbar.zoomIn")} shortcut={shortcutLabel("zoom_in")} onClick={() => runCommand("zoom_in")}>
             <ZoomIn size={17} />
           </IconButton>
           <Separator />
@@ -287,13 +446,15 @@ export function Toolbar() {
       <IconButton label={t("toolbar.search")} shortcut={shortcutLabel("find")} active={searchOpen} onClick={() => (searchOpen ? useApp.getState().setSearch({ open: false }) : runCommand("find"))} disabled={!ready}>
         <Search size={17} />
       </IconButton>
-      <IconButton label={t("toolbar.presentation")} shortcut={shortcutLabel("presentation")} onClick={() => runCommand("presentation")} disabled={!ready}>
-        <Presentation size={17} />
+      <DisplayMenu ready={ready} tabId={tab.id} />
+      <Separator />
+      <IconButton label={t("toolbar.comments")} shortcut={shortcutLabel("toggle_comments")} active={propertiesOpen && rightPanel === "comments"} onClick={() => runCommand("toggle_comments")} disabled={!ready}>
+        <MessagesSquare size={17} />
       </IconButton>
-      <IconButton label={t("toolbar.properties")} shortcut={shortcutLabel("toggle_properties")} active={propertiesOpen} onClick={() => runCommand("toggle_properties")} disabled={!ready}>
+      <IconButton label={t("toolbar.properties")} shortcut={shortcutLabel("toggle_properties")} active={propertiesOpen && rightPanel === "properties"} onClick={() => runCommand("toggle_properties")} disabled={!ready}>
         <PanelRight size={17} />
       </IconButton>
-      <MoreMenu />
+      <MoreMenu ready={ready} locked={locked} />
     </div>
   );
 }

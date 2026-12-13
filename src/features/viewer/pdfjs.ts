@@ -14,11 +14,12 @@ import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
 
 export type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist/legacy/build/pdf.mjs";
 export type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
+export type { OptionalContentConfig } from "pdfjs-dist/types/src/display/optional_content_config";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 pdfjs.GlobalWorkerOptions.rendererSrc = rendererUrl;
 
-export const { AnnotationMode, TextLayer, PasswordResponses, RenderingCancelledException } = pdfjs;
+export const { AnnotationMode, TextLayer, PasswordResponses, RenderingCancelledException, PDFDateString, PermissionFlag } = pdfjs;
 
 function assetBase(): string {
   return new URL(`${import.meta.env.BASE_URL}pdfjs/`, window.location.href).href;

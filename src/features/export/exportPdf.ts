@@ -24,6 +24,9 @@ import {
 import { hexToRgb01 } from "../../lib/color";
 import type { Annotation, DocModel, FormValue, PageModel } from "../../state/types";
 import { annotationBounds, NOTE_SIZE } from "../annotations/geometry";
+import { measureLabel, POINTS_PER_UNIT } from "../annotations/measure";
+import { caretBounds } from "../annotations/shapes";
+import { stampPdfName } from "../annotations/stamps";
 import { applyMatrix, pageMatrix, rectToPdf, type Matrix } from "./coords";
 import { collectGarbage } from "./gc";
 import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, serializeEdits } from "./goliathData";
@@ -37,6 +40,8 @@ export interface ExportOptions {
   /** Intègre les données d'édition Goliath (annotations modifiables). Vrai par défaut si !flatten. */
   embedEdits?: boolean;
   author?: string;
+  /** Langue des libellés calculés (mesures). */
+  lang?: "fr" | "en";
 }
 
 export interface ExportInput {
@@ -182,13 +187,69 @@ function annotationSubtype(a: Annotation): string {
     case "ellipse":
       return "Circle";
     case "arrow":
+    case "line":
       return "Line";
+    case "polygon":
+    case "cloud":
+      return "Polygon";
+    case "polyline":
+      return "PolyLine";
+    case "measure":
+      return a.kind === "distance" ? "Line" : a.kind === "perimeter" ? "PolyLine" : "Polygon";
     case "note":
       return "Text";
     case "text":
       return "FreeText";
     case "image":
+    case "stamp":
       return "Stamp";
+    case "mark":
+      return a.shape === "dot" ? "Circle" : "Ink";
+    case "caret":
+      return "Caret";
+  }
+}
+
+const REVIEW_STATE: Record<string, string> = {
+  accepted: "Accepted",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+  completed: "Completed",
+};
+
+/**
+ * Réponses et statut d'un commentaire : annotations « Text » liées au parent (/IRT), sans
+ * apparence (les lecteurs les affichent dans la liste des commentaires, pas sur la page).
+ */
+function addReplies(doc: PDFDocument, page: PDFPage, parent: PDFRef, rect: number[], a: Annotation, author: string) {
+  const ctx = doc.context;
+  const empty = ctx.register(ctx.formXObject([], { BBox: [0, 0, 0, 0], Matrix: [1, 0, 0, 1, 0, 0] }));
+  const items: Record<string, unknown>[] = [];
+  for (const reply of a.replies ?? []) {
+    items.push({
+      NM: PDFString.of(`${GOLIATH_NM_PREFIX}${reply.id}`),
+      Contents: PDFHexString.fromText(reply.text),
+      M: PDFString.fromDate(new Date(reply.createdAt)),
+      ...(reply.author || author ? { T: PDFHexString.fromText(reply.author || author) } : {}),
+    });
+  }
+  if (a.status && a.status !== "none") {
+    items.push({
+      NM: PDFString.of(`${GOLIATH_NM_PREFIX}${a.id}:status`),
+      Contents: PDFHexString.fromText(a.status),
+      State: PDFString.of(REVIEW_STATE[a.status]),
+      StateModel: PDFString.of("Review"),
+      M: PDFString.fromDate(new Date()),
+      ...(author ? { T: PDFHexString.fromText(author) } : {}),
+    });
+  }
+  for (const item of items) {
+    const ref = ctx.register(
+      ctx.obj({ Type: "Annot", Subtype: "Text", Rect: rect, F: 4 | 8 | 16, IRT: parent, RT: "R", Name: "Comment", AP: { N: empty }, P: page.ref, ...item } as never),
+    );
+    const annots = page.node.Annots();
+    if (annots) annots.push(ref);
+    else page.node.set(PDFName.of("Annots"), ctx.obj([ref]));
   }
 }
 
@@ -200,10 +261,11 @@ async function addEditableAnnotation(
   a: Annotation,
   res: DocResources,
   author: string,
+  lang: "fr" | "en",
 ) {
   const ctx = doc.context;
   const sink = new DictSink();
-  const ops = await paintAnnotation(a, m, res, sink, { flatten: false });
+  const ops = await paintAnnotation(a, m, res, sink, { flatten: false, lang });
   if (ops.length === 0) return;
   const bounds = annotationBounds(a);
   const [x0, y0, x1, y1] = rectToPdf(m, { x: bounds.x - 1, y: bounds.y - 1, w: bounds.w + 2, h: bounds.h + 2 });
@@ -224,7 +286,10 @@ async function addEditableAnnotation(
     P: page.ref,
   };
   if (author) entries.T = PDFHexString.fromText(author);
+  if (a.comment) entries.Contents = PDFHexString.fromText(a.comment);
+  if (a.createdAt) entries.CreationDate = PDFString.fromDate(new Date(a.createdAt));
   const pt = (p: { x: number; y: number }) => applyMatrix(m, p);
+  const vertices = (points: { x: number; y: number }[]) => points.flatMap((p) => { const q = pt(p); return [q.x, q.y]; });
   switch (a.type) {
     case "highlight":
     case "underline":
@@ -238,7 +303,12 @@ async function addEditableAnnotation(
         quads.push(tl.x, tl.y, tr.x, tr.y, bl.x, bl.y, br.x, br.y);
       }
       entries.QuadPoints = quads;
-      if (a.text) entries.Contents = PDFHexString.fromText(a.text);
+      if (a.replace) {
+        entries.IT = "StrikeOutTextEdit";
+        if (a.comment) entries.Contents = PDFHexString.fromText(a.comment);
+      } else if (a.text && !a.comment) {
+        entries.Contents = PDFHexString.fromText(a.text);
+      }
       break;
     }
     case "ink":
@@ -253,19 +323,81 @@ async function addEditableAnnotation(
         entries.IC = [f.r, f.g, f.b];
       }
       break;
-    case "arrow": {
+    case "arrow":
+    case "line": {
       const from = pt(a.from);
       const to = pt(a.to);
       entries.L = [from.x, from.y, to.x, to.y];
-      entries.LE = ["None", "ClosedArrow"];
-      entries.IC = [color.r, color.g, color.b];
+      entries.LE = a.type === "arrow" ? ["None", "ClosedArrow"] : ["None", "None"];
+      if (a.type === "arrow") entries.IC = [color.r, color.g, color.b];
       entries.BS = { W: a.width };
+      break;
+    }
+    case "polygon":
+    case "polyline":
+    case "cloud":
+      entries.Vertices = vertices(a.points);
+      entries.BS = { W: a.width };
+      if (a.type === "cloud") entries.BE = { S: "C", I: 1 };
+      if (a.type !== "polyline" && a.fill) {
+        const f = hexToRgb01(a.fill);
+        entries.IC = [f.r, f.g, f.b];
+      }
+      break;
+    case "measure": {
+      // Dictionnaire de mesure (ISO 32000, 12.9) : les autres lecteurs affichent la même valeur.
+      const label = measureLabel(a, lang);
+      const factor = (1 / POINTS_PER_UNIT[a.scale.pageUnit]) * (a.scale.real / a.scale.page);
+      const unit = { Type: "NumberFormat", U: PDFHexString.fromText(a.scale.realUnit), C: factor, D: 100, F: "D" };
+      entries.Measure = {
+        Type: "Measure",
+        Subtype: "RL",
+        R: PDFHexString.fromText(`${a.scale.page} ${a.scale.pageUnit} = ${a.scale.real} ${a.scale.realUnit}`),
+        X: [unit],
+        D: [unit],
+        A: [{ ...unit, U: PDFHexString.fromText(`${a.scale.realUnit}²`), C: 1 }],
+      };
+      entries.Contents = PDFHexString.fromText(a.comment ? `${label}\n${a.comment}` : label);
+      entries.BS = { W: a.width };
+      if (a.kind === "distance") {
+        const from = pt(a.points[0]);
+        const to = pt(a.points[a.points.length - 1]);
+        entries.L = [from.x, from.y, to.x, to.y];
+        entries.IT = "LineDimension";
+        entries.Cap = true;
+      } else {
+        entries.Vertices = vertices(a.points);
+        entries.IT = a.kind === "perimeter" ? "PolyLineDimension" : "PolygonDimension";
+      }
+      break;
+    }
+    case "stamp":
+      entries.Name = stampPdfName(a);
+      if (!a.comment) entries.Contents = PDFHexString.fromText(a.detail ? `${a.label} — ${a.detail}` : a.label);
+      break;
+    case "mark":
+      if (a.shape === "dot") entries.IC = [color.r, color.g, color.b];
+      else {
+        const r = a.rect;
+        const at = (fx: number, fy: number) => pt({ x: r.x + fx * r.w, y: r.y + fy * r.h });
+        const path = (pts: { x: number; y: number }[]) => pts.flatMap((q) => [q.x, q.y]);
+        entries.InkList =
+          a.shape === "check"
+            ? [path([at(0.1, 0.55), at(0.38, 0.85), at(0.92, 0.15)])]
+            : [path([at(0.15, 0.15), at(0.85, 0.85)]), path([at(0.85, 0.15), at(0.15, 0.85)])];
+      }
+      entries.BS = { W: a.width };
+      break;
+    case "caret": {
+      const [cx0, cy0, cx1, cy1] = rectToPdf(m, caretBounds(a.at, a.size));
+      entries.Rect = [cx0, cy0, cx1, cy1];
+      entries.Sy = "None";
       break;
     }
     case "note": {
       const [nx0, ny0, nx1, ny1] = rectToPdf(m, { x: a.at.x, y: a.at.y, w: NOTE_SIZE, h: NOTE_SIZE });
       entries.Rect = [nx0, ny0, nx1, ny1];
-      entries.Contents = PDFHexString.fromText(a.text);
+      entries.Contents = PDFHexString.fromText(a.comment ? `${a.text}\n${a.comment}` : a.text);
       entries.Name = "Comment";
       entries.Open = false;
       break;
@@ -275,6 +407,15 @@ async function addEditableAnnotation(
       entries.DA = PDFString.of(`/Helv ${a.size} Tf ${color.r} ${color.g} ${color.b} rg`);
       entries.Q = a.align === "center" ? 1 : a.align === "right" ? 2 : 0;
       if (a.cover) entries.IT = "FreeTextTypeWriter";
+      if (a.border) entries.BS = { W: a.borderWidth ?? 1 };
+      else entries.BS = { W: 0 };
+      if (a.callout) {
+        const tip = pt(a.callout);
+        const [bx0, by0, bx1, by1] = rectToPdf(m, a.rect);
+        entries.IT = "FreeTextCallout";
+        entries.CL = [tip.x, tip.y, (bx0 + bx1) / 2, (by0 + by1) / 2];
+        entries.LE = "OpenArrow";
+      }
       break;
     case "image":
       entries.Name = a.signature ? "Signature" : "Image";
@@ -286,6 +427,7 @@ async function addEditableAnnotation(
   const annots = page.node.Annots();
   if (annots) annots.push(ref);
   else page.node.set(PDFName.of("Annots"), ctx.obj([ref]));
+  if (a.replies?.length || (a.status && a.status !== "none")) addReplies(doc, page, ref, entries.Rect as number[], a, author);
 }
 
 /** Produit le PDF final. */
@@ -353,10 +495,10 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
       const sink = new PageSink(page);
       const ops = [];
       const pageInfo = { width: pm.width, height: pm.height, rotation: pm.rotation };
-      for (const a of annots) ops.push(...(await paintAnnotation(a, m, res, sink, { flatten: true, page: pageInfo })));
+      for (const a of annots) ops.push(...(await paintAnnotation(a, m, res, sink, { flatten: true, page: pageInfo, lang: options.lang })));
       if (ops.length) page.pushOperators(...ops);
     } else {
-      for (const a of annots) await addEditableAnnotation(doc, page, m, a, res, a.author ?? options.author ?? "");
+      for (const a of annots) await addEditableAnnotation(doc, page, m, a, res, a.author ?? options.author ?? "", options.lang ?? "fr");
     }
   }
 

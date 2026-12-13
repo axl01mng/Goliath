@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, FileExclamationPoint, Lock, X } from "lucide-react";
+import { ChevronDown, ChevronUp, FileExclamationPoint, List, Lock, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { useApp } from "../state/store";
@@ -6,6 +6,7 @@ import type { Tab } from "../state/types";
 import { Button, cx, IconButton, Spinner } from "../components/ui";
 import { discardTab, retryTab, submitPassword } from "../features/system/documents";
 import { shortcutLabel } from "../features/system/shortcuts";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { cancelSearch, runSearch, stepSearch } from "../features/viewer/search";
 import { Viewer } from "../features/viewer/Viewer";
 import { onFocusRequest } from "../features/viewer/viewerEvents";
@@ -95,7 +96,7 @@ function SearchBar({ tab }: { tab: Tab }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void runSearch(tab.id), 220);
     return () => clearTimeout(timer.current);
-  }, [search.query, search.matchCase, tab.id, tab.model.pages]);
+  }, [search.query, search.matchCase, search.wholeWords, tab.id, tab.model.pages]);
 
   useEffect(() => () => cancelSearch(), []);
 
@@ -108,7 +109,8 @@ function SearchBar({ tab }: { tab: Tab }) {
         : "";
 
   return (
-    <div role="search" aria-label={t("search.label")} className="absolute top-2 right-4 z-30 flex items-center gap-1 rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg)] p-1 shadow-lg">
+    <div className="absolute top-2 right-4 z-30 flex flex-col items-stretch gap-1">
+    <div role="search" aria-label={t("search.label")} className="flex items-center gap-1 rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg)] p-1 shadow-lg">
       <input
         ref={inputRef}
         type="search"
@@ -140,6 +142,17 @@ function SearchBar({ tab }: { tab: Tab }) {
       >
         Aa
       </IconButton>
+      <IconButton
+        label={t("search.wholeWords")}
+        active={search.wholeWords}
+        onClick={() => setSearch({ wholeWords: !search.wholeWords, current: -1 })}
+        className="text-[11.5px] font-semibold underline decoration-1 underline-offset-2"
+      >
+        ab
+      </IconButton>
+      <IconButton label={t("search.results")} active={search.showResults} onClick={() => setSearch({ showResults: !search.showResults })} disabled={!search.matches.length}>
+        <List size={16} />
+      </IconButton>
       <IconButton label={t("search.prev")} shortcut={shortcutLabel("find_prev")} onClick={() => stepSearch(-1)} disabled={!search.matches.length}>
         <ChevronUp size={16} />
       </IconButton>
@@ -149,6 +162,55 @@ function SearchBar({ tab }: { tab: Tab }) {
       <IconButton label={t("search.close")} onClick={() => setSearch({ open: false })}>
         <X size={16} />
       </IconButton>
+    </div>
+    {search.showResults && search.matches.length > 0 && (
+        <ErrorBoundary>
+          <SearchResults />
+        </ErrorBoundary>
+      )}
+    </div>
+  );
+}
+
+/** Nombre maximal de résultats listés (la navigation reste possible au-delà). */
+const RESULTS_LIMIT = 500;
+
+function SearchResults() {
+  const t = useT();
+  const search = useApp((s) => s.search);
+  const setSearch = useApp((s) => s.setSearch);
+  const list = search.matches.slice(0, RESULTS_LIMIT);
+  const currentRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Accolades obligatoires : scrollIntoView peut renvoyer une promesse, que React prendrait pour un nettoyage.
+    currentRef.current?.scrollIntoView({ block: "nearest" });
+  }, [search.current]);
+  return (
+    <div role="listbox" aria-label={t("search.results")} className="scroll-thin max-h-[55vh] w-full overflow-y-auto rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg)] py-1 shadow-lg">
+      {list.map((m, i) => (
+        <button
+          key={i}
+          ref={i === search.current ? currentRef : undefined}
+          type="button"
+          role="option"
+          aria-selected={i === search.current}
+          onClick={() => setSearch({ current: i, revealToken: search.revealToken + 1 })}
+          className={cx(
+            "block w-full px-2.5 py-1.5 text-left text-[12px] leading-snug",
+            i === search.current ? "bg-accent-50 dark:bg-accent-950/60" : "hover:bg-black/5 dark:hover:bg-white/5",
+          )}
+        >
+          <span className="mr-1.5 text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">{t("search.pageShort", { n: m.page + 1 })}</span>
+          {m.snippet ? (
+            <>
+              <span className="text-[var(--text-muted)]">{m.snippet.before}</span>
+              <mark className="rounded-sm bg-yellow-200 px-0.5 text-inherit dark:bg-yellow-700/70">{m.snippet.text}</mark>
+              <span className="text-[var(--text-muted)]">{m.snippet.after}</span>
+            </>
+          ) : null}
+        </button>
+      ))}
+      {search.matches.length > RESULTS_LIMIT && <p className="px-2.5 py-1.5 text-[11.5px] text-[var(--text-muted)]">{t("search.moreResults", { n: search.matches.length - RESULTS_LIMIT })}</p>}
     </div>
   );
 }

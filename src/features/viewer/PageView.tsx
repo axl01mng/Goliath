@@ -5,12 +5,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CSS_UNITS } from "../../lib/geometry";
-import { getPdfPage, getTextContent } from "../../state/registry";
+import { customLayerConfig, getPdfPage, getTextContent } from "../../state/registry";
 import { useApp } from "../../state/store";
 import type { PageModel } from "../../state/types";
 import { AnnotationLayer } from "../annotations/AnnotationLayer";
 import { FormLayer } from "../forms/FormLayer";
 import type { PageBox } from "./layout";
+import { LinkLayer } from "./LinkLayer";
 import { AnnotationMode, RenderingCancelledException, TextLayer } from "./pdfjs";
 
 /** Limite de pixels d'un canevas (au-delà, la netteté est réduite plutôt que la mémoire). */
@@ -36,6 +37,7 @@ function usePageCanvas(
   onRendered?: () => void,
 ) {
   const firstRender = useRef(true);
+  const layersVersion = useApp((s) => s.layersVersion);
   useEffect(() => {
     if (page.kind !== "pdf" || !page.source) return;
     let cancelled = false;
@@ -61,6 +63,7 @@ function usePageCanvas(
           viewport,
           transform: output !== 1 ? [output, 0, 0, output, 0, 0] : undefined,
           annotationMode: AnnotationMode.ENABLE,
+          optionalContentConfigPromise: customLayerConfig(tabId, page.source!),
         });
         try {
           await task.promise;
@@ -87,7 +90,7 @@ function usePageCanvas(
       clearTimeout(timer);
       task?.cancel();
     };
-  }, [holder, tabId, page.kind, page.source, page.index, page.rotation, zoom, onRendered]);
+  }, [holder, tabId, page.kind, page.source, page.index, page.rotation, zoom, onRendered, layersVersion]);
 
   // Libère le canevas et les ressources PDF.js quand la page sort de la zone visible.
   useEffect(() => {
@@ -267,6 +270,7 @@ export const PageView = memo(function PageView({ tabId, page, pageIndex, box, zo
       {page.kind === "pdf" && (
         <TextLayerView tabId={tabId} page={page} pageIndex={pageIndex} zoom={zoom} selectable={selectable} pageRef={pageRef} />
       )}
+      {interactive && page.kind === "pdf" && <LinkLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select" || tool === "hand"} />}
       <AnnotationLayer tabId={tabId} page={page} zoom={zoom} width={box.width} height={box.height} pageRef={pageRef} interactive={interactive} />
       {showForms && interactive && page.kind === "pdf" && <FormLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select"} />}
     </div>

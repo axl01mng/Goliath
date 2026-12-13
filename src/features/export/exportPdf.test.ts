@@ -327,6 +327,107 @@ describe("exportPdf — annotations", () => {
   });
 });
 
+/** Annotations des outils de commentaire ajoutés avec la version 1.2. */
+function reviewAnnotations(pageId: string): Annotation[] {
+  const scale = { page: 1, pageUnit: "cm" as const, real: 2, realUnit: "m" as const };
+  return [
+    { id: "line", pageId, type: "line", from: { x: 20, y: 20 }, to: { x: 120, y: 20 }, color: "#dc2626", width: 2, opacity: 1 },
+    { id: "poly", pageId, type: "polygon", points: [{ x: 20, y: 40 }, { x: 80, y: 40 }, { x: 50, y: 90 }], color: "#2563eb", fill: "#bfdbfe", width: 1.5, opacity: 1 },
+    { id: "pline", pageId, type: "polyline", points: [{ x: 100, y: 40 }, { x: 140, y: 70 }, { x: 180, y: 40 }], color: "#2563eb", fill: null, width: 1.5, opacity: 1 },
+    { id: "cloud", pageId, type: "cloud", points: [{ x: 200, y: 40 }, { x: 280, y: 40 }, { x: 280, y: 100 }, { x: 200, y: 100 }], color: "#dc2626", fill: null, width: 1.5, opacity: 1 },
+    { id: "dist", pageId, type: "measure", kind: "distance", points: [{ x: 20, y: 130 }, { x: 20 + 72 / 2.54, y: 130 }], color: "#2563eb", width: 1, opacity: 1, scale },
+    { id: "area", pageId, type: "measure", kind: "area", points: [{ x: 120, y: 120 }, { x: 160, y: 120 }, { x: 160, y: 160 }, { x: 120, y: 160 }], color: "#2563eb", width: 1, opacity: 1, scale },
+    { id: "stamp", pageId, type: "stamp", rect: { x: 200, y: 130, w: 110, h: 34 }, rotation: 0, preset: "approved", label: "APPROUVÉ", color: "#15803d", opacity: 1, comment: "Bon pour accord" },
+    { id: "check", pageId, type: "mark", shape: "check", rect: { x: 20, y: 180, w: 12, h: 12 }, color: "#111827", width: 2 },
+    { id: "dot", pageId, type: "mark", shape: "dot", rect: { x: 40, y: 180, w: 8, h: 8 }, color: "#111827", width: 2 },
+    { id: "caret", pageId, type: "caret", at: { x: 60, y: 200 }, size: 10, color: "#2563eb", comment: "mot oublié" },
+    { id: "repl", pageId, type: "strikeout", rects: [{ x: 80, y: 186, w: 60, h: 16 }], color: "#dc2626", opacity: 1, replace: true, comment: "nouveau texte" },
+    {
+      id: "callout",
+      pageId,
+      type: "text",
+      rect: { x: 150, y: 200, w: 120, h: 30 },
+      rotation: 0,
+      text: "Voir ici",
+      font: "helvetica",
+      size: 11,
+      color: "#111827",
+      bold: false,
+      italic: false,
+      align: "left",
+      background: "#ffffff",
+      cover: false,
+      border: "#dc2626",
+      borderWidth: 1,
+      callout: { x: 100, y: 260 },
+    },
+    {
+      id: "hl2",
+      pageId,
+      type: "highlight",
+      rects: [{ x: 38, y: 80, w: 80, h: 20 }],
+      color: "#fde047",
+      opacity: 0.45,
+      comment: "À revoir",
+      status: "accepted",
+      replies: [{ id: "r1", author: "Alice", text: "D'accord", createdAt: 1_700_000_000_000 }],
+    },
+  ];
+}
+
+describe("exportPdf — outils de commentaire", () => {
+  it("écrit des annotations PDF standard pour chaque nouvel outil et les retrouve", async () => {
+    const src = await makePdf(1);
+    const base = await modelFor(src);
+    const annotations = reviewAnnotations(base.pages[0].id);
+    const { bytes, warnings } = await exportPdf(input({ base: src }, { ...base, annotations }, { options: { flatten: false, author: "Testeur", lang: "fr" } }));
+    expect(warnings).toEqual([]);
+    const [annots] = await pageAnnotations(bytes);
+    const bySubtype = (t: string) => annots.filter((a: { subtype: string }) => a.subtype === t);
+    expect(bySubtype("Line")).toHaveLength(2); // ligne + distance
+    expect(bySubtype("Polygon")).toHaveLength(3); // polygone, nuage, aire
+    expect(bySubtype("PolyLine")).toHaveLength(1);
+    expect(bySubtype("Stamp")).toHaveLength(1);
+    expect(bySubtype("Ink")).toHaveLength(1); // coche
+    expect(bySubtype("Circle")).toHaveLength(1); // point
+    expect(bySubtype("Caret")).toHaveLength(1);
+    expect(bySubtype("FreeText")).toHaveLength(1);
+    // Réponse et statut : annotations « Text » liées au surlignage.
+    const replies = bySubtype("Text") as { inReplyTo?: string; contentsObj?: { str: string } }[];
+    expect(replies).toHaveLength(2);
+    const highlight = bySubtype("Highlight")[0] as { id: string; contentsObj?: { str: string } };
+    expect(replies.every((r) => r.inReplyTo === highlight.id)).toBe(true);
+    expect(replies.map((r) => r.contentsObj?.str).sort()).toEqual(["D'accord", "accepted"]);
+    expect(highlight.contentsObj?.str).toBe("À revoir");
+    // La mesure porte sa valeur à l'échelle : 1 cm sur la page = 2 m.
+    const distance = bySubtype("Line").find((a: { contentsObj?: { str: string } }) => a.contentsObj?.str?.includes("m"));
+    expect(distance?.contentsObj?.str).toBe("2 m");
+    expect((bySubtype("Caret")[0] as { contentsObj?: { str: string } }).contentsObj?.str).toBe("mot oublié");
+
+    const stripped = await stripGoliathEdits(bytes);
+    const restored = stripped!.edits.annotations;
+    expect(restored.map((a) => a.id).sort()).toEqual(annotations.map((a) => a.id).sort());
+    const hl = restored.find((a) => a.id === "hl2")!;
+    expect(hl.replies).toEqual([{ id: "r1", author: "Alice", text: "D'accord", createdAt: 1_700_000_000_000 }]);
+    expect(hl.status).toBe("accepted");
+    expect((await pageAnnotations(stripped!.bytes)).flat()).toHaveLength(0);
+  });
+
+  it("aplatit les nouveaux outils sans erreur", async () => {
+    const src = await makePdf(1);
+    const base = await modelFor(src);
+    const annotations = reviewAnnotations(base.pages[0].id);
+    const { bytes, warnings } = await exportPdf(input({ base: src }, { ...base, annotations }, { options: { flatten: true, lang: "fr" } }));
+    expect(warnings).toEqual([]);
+    const [annots] = await pageAnnotations(bytes);
+    expect(annots).toHaveLength(0);
+    const [text] = await pageTexts(bytes);
+    expect(text).toContain("APPROUV");
+    expect(text).toContain("Voir ici");
+    expect(text).toContain("2 m");
+  });
+});
+
 describe("exportPdf — formulaires", () => {
   it("enregistre les valeurs saisies", async () => {
     const src = await makeFormPdf();

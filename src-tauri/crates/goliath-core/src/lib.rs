@@ -4,11 +4,13 @@
 //! - [`io`] : lecture, écriture atomique, copies de secours ;
 //! - [`autosave`] : stockage des sessions de travail pour la récupération après plantage ;
 //! - [`recent`] : liste des fichiers récents ;
-//! - [`names`] : noms de fichiers sûrs et chemins uniques.
+//! - [`names`] : noms de fichiers sûrs et chemins uniques ;
+//! - [`links`] : validation des liens externes (web, messagerie).
 
 pub mod autosave;
 pub mod error;
 pub mod io;
+pub mod links;
 pub mod names;
 pub mod pdf;
 pub mod recent;

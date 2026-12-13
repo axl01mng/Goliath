@@ -2,11 +2,11 @@
  * Boîtes de dialogue de l'application : préférences, à propos, raccourcis, récupération après
  * plantage, confirmation de fermeture et mise à jour. `DialogHost` affiche celle qui est ouverte.
  */
-import { FileText, FolderOpen, RotateCcw } from "lucide-react";
+import { FileText, FolderOpen, RotateCcw, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { formatDate, useT } from "../i18n";
 import { isMac, isTauri, isWindows } from "../lib/platform";
-import { usePrefs, type ThemePref, type ZoomPref } from "../state/prefs";
+import { usePrefs, type PageThemePref, type ScrollModePref, type SpreadModePref, type ThemePref, type ZoomPref } from "../state/prefs";
 import { getTab, isDirty, useApp, type DialogState } from "../state/store";
 import { Button, Dialog, Logo } from "../components/ui";
 import { SignatureDialog } from "../features/annotations/SignatureDialog";
@@ -19,6 +19,9 @@ import { saveTab } from "../features/system/save";
 import { formatKeys, groupLabel, SHORTCUTS, type ShortcutGroup } from "../features/system/shortcuts";
 import { installUpdate } from "../features/system/updater";
 import { pdfjsVersion } from "../features/viewer/pdfjs";
+import { DocPropertiesDialog, OpenLinkDialog } from "../features/viewer/ViewerDialogs";
+import { PrintOptionsDialog } from "../features/export/PrintOptionsDialog";
+import { localVoices } from "../features/viewer/readAloud";
 
 const close = () => useApp.getState().closeDialog();
 
@@ -99,6 +102,8 @@ function PrefsDialog() {
         </Row>
       </Section>
 
+      <ReadingPrefs />
+
       <Section title={t("prefs.saving")}>
         <div>
           <div className="mb-1.5">{t("prefs.folder")}</div>
@@ -152,6 +157,78 @@ function PrefsDialog() {
         )}
       </Section>
     </Dialog>
+  );
+}
+
+/** Préférences de lecture : affichage des pages, couleurs, voix, liens approuvés. */
+function ReadingPrefs() {
+  const t = useT();
+  const prefs = usePrefs();
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => {
+    void localVoices().then(setVoices);
+  }, []);
+  return (
+    <Section title={t("prefs.reading")}>
+      <Row label={t("prefs.scrollMode")} htmlFor="pref-scroll">
+        <select id="pref-scroll" className={fieldClass} value={prefs.scrollMode} onChange={(e) => prefs.set({ scrollMode: e.target.value as ScrollModePref })}>
+          <option value="continuous">{t("view.scrollContinuous")}</option>
+          <option value="page">{t("view.scrollPage")}</option>
+        </select>
+      </Row>
+      <Row label={t("prefs.spreadMode")} htmlFor="pref-spread">
+        <select id="pref-spread" className={fieldClass} value={prefs.spreadMode} onChange={(e) => prefs.set({ spreadMode: e.target.value as SpreadModePref })}>
+          <option value="none">{t("view.spreadNone")}</option>
+          <option value="pairs">{t("view.spreadPairs")}</option>
+          <option value="cover">{t("view.spreadCover")}</option>
+        </select>
+      </Row>
+      <Row label={t("prefs.pageTheme")} htmlFor="pref-page-theme">
+        <select id="pref-page-theme" className={fieldClass} value={prefs.pageTheme} onChange={(e) => prefs.set({ pageTheme: e.target.value as PageThemePref })}>
+          <option value="normal">{t("view.pageTheme.normal")}</option>
+          <option value="sepia">{t("view.pageTheme.sepia")}</option>
+          <option value="night">{t("view.pageTheme.night")}</option>
+        </select>
+      </Row>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" className="accent-accent-600" checked={prefs.showGrid} onChange={(e) => prefs.set({ showGrid: e.target.checked })} />
+        {t("view.grid")}
+      </label>
+      <Row label={t("prefs.voice")} htmlFor="pref-voice">
+        <select id="pref-voice" className={`${fieldClass} max-w-[260px]`} value={prefs.speechVoice ?? ""} onChange={(e) => prefs.set({ speechVoice: e.target.value || null })} disabled={voices.length === 0}>
+          <option value="">{voices.length ? t("prefs.voice.auto") : t("prefs.voice.none")}</option>
+          {voices.map((v) => (
+            <option key={v.name} value={v.name}>
+              {v.name} ({v.lang})
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label={`${t("prefs.speechRate")} — ${Math.round(prefs.speechRate * 100)} %`} htmlFor="pref-rate">
+        <input id="pref-rate" type="range" min={0.5} max={2} step={0.1} value={prefs.speechRate} onChange={(e) => prefs.set({ speechRate: Number(e.target.value) })} className="w-40 accent-accent-600" />
+      </Row>
+      <p className="text-[12px] text-[var(--text-muted)]">{t("prefs.voiceNote")}</p>
+      {prefs.trustedLinkHosts.length > 0 && (
+        <div>
+          <div className="mb-1.5">{t("prefs.trustedLinks")}</div>
+          <ul className="flex flex-wrap gap-1.5">
+            {prefs.trustedLinkHosts.map((host) => (
+              <li key={host} className="flex items-center gap-1 rounded-md bg-[var(--app-bg)] py-0.5 pr-0.5 pl-2 text-[12px]">
+                {host === "mailto:" ? t("prefs.trustedMail") : host}
+                <button
+                  type="button"
+                  aria-label={t("prefs.trustedRemove", { host })}
+                  className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                  onClick={() => prefs.set({ trustedLinkHosts: prefs.trustedLinkHosts.filter((h) => h !== host) })}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -502,5 +579,11 @@ export function DialogHost() {
       return <CloseWindowDialog quitting={dialog.quitting} />;
     case "update":
       return <UpdateDialog version={dialog.version} notes={dialog.notes} />;
+    case "openLink":
+      return <OpenLinkDialog key={dialog.url} url={dialog.url} />;
+    case "docProperties":
+      return <DocPropertiesDialog />;
+    case "printOptions":
+      return <PrintOptionsDialog />;
   }
 }

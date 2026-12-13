@@ -1,5 +1,6 @@
 /** Fenêtre principale : onglets, barre d'outils, miniatures, document, propriétés. */
 import { FileDown } from "lucide-react";
+import { useEffect } from "react";
 import { useT } from "./i18n";
 import { usePrefs } from "./state/prefs";
 import { useActiveTab, useApp } from "./state/store";
@@ -8,9 +9,11 @@ import { DialogHost } from "./app/Dialogs";
 import { DocumentArea } from "./app/DocumentArea";
 import { TabBar } from "./app/TabBar";
 import { Toasts } from "./app/Toasts";
+import { ReadAloudBar, ReadModeBar } from "./app/ReadingBars";
+import { RightPanel } from "./app/RightPanel";
 import { Toolbar } from "./app/Toolbar";
 import { WelcomeScreen } from "./app/WelcomeScreen";
-import { PropertiesPanel } from "./features/annotations/PropertiesPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { cancelPrint } from "./features/export/print";
 import { PageSidebar } from "./features/pages/PageSidebar";
 import { Presentation } from "./features/viewer/Presentation";
@@ -54,20 +57,35 @@ export function App() {
   const presentation = useApp((s) => s.presentation);
   const sidebarOpen = usePrefs((s) => s.sidebarOpen);
   const propertiesOpen = usePrefs((s) => s.propertiesOpen);
+  const readMode = useApp((s) => s.readMode);
   const ready = tab?.status === "ready";
+  // Mode lecture : seul le document reste affiché.
+  const reading = readMode && ready;
+
+  useEffect(() => {
+    if (readMode && !ready) useApp.setState({ readMode: false });
+  }, [readMode, ready]);
 
   return (
     <div className="flex h-full flex-col bg-[var(--app-bg)] text-[var(--text)]">
-      <TabBar />
-      {tab && <Toolbar />}
+      {!reading && <TabBar />}
+      {tab && !reading && <Toolbar />}
       <main className="flex min-h-0 flex-1">
         {tab ? (
           <>
-            {ready && sidebarOpen && <PageSidebar tab={tab} />}
+            {ready && sidebarOpen && !reading && (
+              <ErrorBoundary className="w-[204px] shrink-0 border-r border-[var(--panel-border)] bg-[var(--panel-bg)]">
+                <PageSidebar tab={tab} />
+              </ErrorBoundary>
+            )}
             <div className="min-w-0 flex-1">
               <DocumentArea tab={tab} />
             </div>
-            {ready && propertiesOpen && <PropertiesPanel tab={tab} />}
+            {ready && propertiesOpen && !reading && (
+              <ErrorBoundary className="w-[260px] shrink-0 border-l border-[var(--panel-border)] bg-[var(--panel-bg)]">
+                <RightPanel tab={tab} />
+              </ErrorBoundary>
+            )}
           </>
         ) : (
           <div className="min-w-0 flex-1">
@@ -75,6 +93,8 @@ export function App() {
           </div>
         )}
       </main>
+      {reading && tab && <ReadModeBar tab={tab} />}
+      <ReadAloudBar />
       {presentation && tab && ready && <Presentation tab={tab} />}
       <DialogHost />
       <PrintProgress />

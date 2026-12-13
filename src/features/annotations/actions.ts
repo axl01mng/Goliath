@@ -90,6 +90,17 @@ export function nudgeSelection(tabId: string, dx: number, dy: number) {
 export const uprightRotation = (page: PageModel): Rotation => ((360 - page.rotation) % 360) as Rotation;
 
 /** Boîte de texte libre créée par un clic. */
+/** Déplace une boîte (pivotée de `rotation` autour de son centre) pour qu'elle tienne dans la page. */
+export function keepInPage(rect: Rect, rotation: number, page: Pick<PageModel, "width" | "height">): Rect {
+  const quarter = rotation % 180 !== 0;
+  const hx = (quarter ? rect.h : rect.w) / 2;
+  const hy = (quarter ? rect.w : rect.h) / 2;
+  const fit = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+  const cx = fit(rect.x + rect.w / 2, hx, page.width - hx);
+  const cy = fit(rect.y + rect.h / 2, hy, page.height - hy);
+  return { ...rect, x: cx - rect.w / 2, y: cy - rect.h / 2 };
+}
+
 export function createTextBox(page: PageModel, at: Point, tool: Tool, overrides: Partial<TextAnnotation> = {}): TextAnnotation {
   const style = toolStyle(tool);
   const size = overrides.size ?? style.size;
@@ -97,7 +108,8 @@ export function createTextBox(page: PageModel, at: Point, tool: Tool, overrides:
   const height = overrides.rect?.h ?? size * LINE_HEIGHT + 2 * TEXT_PADDING;
   const rotation = uprightRotation(page);
   // `at` est le coin supérieur gauche affiché : on centre la boîte (non pivotée) en conséquence.
-  const rect = overrides.rect ?? boxFromDisplayCorner(at, width, height, rotation);
+  // Une boîte posée d'un clic près du bord est ramenée dans la page, pour que le texte reste visible.
+  const rect = overrides.rect ?? keepInPage(boxFromDisplayCorner(at, width, height, rotation), rotation, page);
   return {
     ...newAnnotationBase(page.id),
     type: "text",

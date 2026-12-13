@@ -54,8 +54,10 @@ export function foldQuery(query: string, matchCase: boolean): string {
   return foldItems([{ str: query.trim() }], matchCase).text.trim();
 }
 
-/** Résultats d'une page. */
-export function findInItems(items: TextPiece[], query: string, matchCase: boolean): Omit<SearchMatch, "page">[] {
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/** Résultats d'une page. Avec `wholeWords`, le résultat ne doit pas toucher une lettre ou un chiffre. */
+export function findInItems(items: TextPiece[], query: string, matchCase: boolean, wholeWords = false): Omit<SearchMatch, "page">[] {
   const needle = foldQuery(query, matchCase);
   if (!needle) return [];
   const { text, map } = foldItems(items, matchCase);
@@ -64,6 +66,15 @@ export function findInItems(items: TextPiece[], query: string, matchCase: boolea
   for (;;) {
     const at = text.indexOf(needle, from);
     if (at < 0) break;
+    if (wholeWords) {
+      const before = text[at - 1];
+      const after = text[at + needle.length];
+      const edgeOk = (ch: string | undefined, inner: string) => ch === undefined || !WORD_CHAR.test(ch) || !WORD_CHAR.test(inner);
+      if (!edgeOk(before, needle[0]) || !edgeOk(after, needle[needle.length - 1])) {
+        from = at + 1;
+        continue;
+      }
+    }
     const [si, so] = map[at];
     const [ei, eo] = map[at + needle.length - 1];
     const lastChar = items[ei]?.str.codePointAt(eo);
@@ -74,6 +85,27 @@ export function findInItems(items: TextPiece[], query: string, matchCase: boolea
   return out;
 }
 
+/** Texte d'origine autour d'un résultat, pour la liste des résultats. */
+export function matchSnippet(items: TextPiece[], m: Pick<SearchMatch, "start" | "end">, radius = 40): { before: string; text: string; after: string } {
+  const starts: number[] = [];
+  let full = "";
+  items.forEach((item) => {
+    starts.push(full.length);
+    full += item.str;
+    if (item.hasEOL) full += " ";
+  });
+  const s = (starts[m.start[0]] ?? 0) + m.start[1];
+  const e = (starts[m.end[0]] ?? 0) + m.end[1];
+  const clean = (x: string) => x.replace(/\s+/g, " ");
+  const head = s - radius > 0;
+  const tail = e + radius < full.length;
+  return {
+    before: (head ? "…" : "") + clean(full.slice(Math.max(0, s - radius), s)).trimStart(),
+    text: clean(full.slice(s, e)),
+    after: clean(full.slice(e, e + radius)).trimEnd() + (tail ? "…" : ""),
+  };
+}
+
 let generation = 0;
 
 /** Lance (ou relance) la recherche dans l'onglet actif, page après page. */
@@ -82,7 +114,8 @@ export async function runSearch(tabId: string) {
   const { search, setSearch } = useApp.getState();
   const tab = getTab(tabId);
   const query = search.query;
-  if (!tab || tab.status !== "ready" || !foldQuery(query, search.matchCase)) {
+  const { matchCase, wholeWords } = search;
+  if (!tab || tab.status !== "ready" || !foldQuery(query, matchCase)) {
     setSearch({ matches: [], current: -1, running: false });
     return;
   }
@@ -102,7 +135,7 @@ export async function runSearch(tabId: string) {
       continue;
     }
     if (run !== generation) return;
-    for (const m of findInItems(items, query, search.matchCase)) matches.push({ page: i, ...m });
+    for (const m of findInItems(items, query, matchCase, wholeWords)) matches.push({ page: i, ...m, snippet: matchSnippet(items, m) });
     if (performance.now() - lastPublish > 250) {
       lastPublish = performance.now();
       publish(matches, startPage, true);

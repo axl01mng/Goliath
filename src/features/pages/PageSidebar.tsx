@@ -2,18 +2,21 @@
  * Barre latérale : miniatures (rendues à la demande, réordonnables par glisser-déposer ou au
  * clavier) et table des matières du PDF.
  */
-import { ChevronRight, Copy, FileOutput, FilePlus, RotateCcw, RotateCw, Trash } from "lucide-react";
+import { ChevronRight, Copy, FileOutput, FilePlus, Layers, LayoutGrid, ListTree, Paperclip, RotateCcw, RotateCw, Trash } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { isMac } from "../../lib/platform";
 import { getPdfPage, resources } from "../../state/registry";
+import { usePrefs, type SidebarPanelPref } from "../../state/prefs";
 import { useApp } from "../../state/store";
 import type { PageModel, Tab } from "../../state/types";
 import { cx, IconButton } from "../../components/ui";
 import { duplicate, insertBlank, removePages, rotate } from "../system/commands";
-import { pageMatrix } from "../export/coords";
+import { resolveDestination } from "../viewer/destinations";
+import { openExternalLink } from "../viewer/links";
 import { goToPage } from "../viewer/viewerEvents";
 import { displaySize, movePages } from "./pageOps";
+import { AttachmentsPanel, LayersPanel } from "./SidebarPanels";
 
 const THUMB_WIDTH = 132;
 
@@ -263,30 +266,14 @@ function OutlineTree({ tab }: { tab: Tab }) {
   }, [tab.id]);
 
   const navigate = async (node: OutlineNode) => {
-    const res = resources(tab.id);
-    const key = res.baseKey;
-    const pdf = key ? res.sources.get(key)?.pdf : undefined;
-    if (!pdf || !node.dest) return;
+    const key = resources(tab.id).baseKey;
+    if (!key || !node.dest) {
+      if (node.url) openExternalLink(node.url);
+      return;
+    }
     try {
-      const dest = typeof node.dest === "string" ? await pdf.getDestination(node.dest) : node.dest;
-      if (!dest?.length) return;
-      const ref = dest[0] as { num: number; gen: number } | number;
-      const sourceIndex = typeof ref === "number" ? ref : await pdf.getPageIndex(ref as never);
-      const pageIndex = tab.model.pages.findIndex((p) => p.source === key && p.index === sourceIndex);
-      if (pageIndex < 0) return;
-      const page = tab.model.pages[pageIndex];
-      let fraction = 0;
-      const kind = (dest[1] as { name?: string } | undefined)?.name;
-      if (kind === "XYZ" && typeof dest[3] === "number") {
-        // Point de destination ramené dans l'espace de base de la page.
-        const m = pageMatrix(page);
-        const det = m[0] * m[3] - m[1] * m[2];
-        const x = typeof dest[2] === "number" ? dest[2] : page.view[0];
-        const y = dest[3];
-        const by = (-m[1] * (x - m[4]) + m[0] * (y - m[5])) / det;
-        fraction = Math.max(0, Math.min(1, by / page.height));
-      }
-      goToPage({ tabId: tab.id, page: pageIndex, fraction });
+      const target = await resolveDestination(tab.id, key, node.dest);
+      if (target) goToPage({ tabId: tab.id, ...target, record: true });
     } catch (err) {
       console.warn("Destination introuvable", err);
     }
@@ -344,27 +331,50 @@ function OutlineItem({ node, depth, onNavigate }: { node: OutlineNode; depth: nu
 
 export function PageSidebar({ tab }: { tab: Tab }) {
   const t = useT();
-  const [view, setView] = useState<"thumbs" | "outline">("thumbs");
+  const view = usePrefs((s) => s.sidebarPanel);
   const locked = tab.encrypted;
   const count = tab.selectedPages.length;
+  const tabs: { id: SidebarPanelPref; label: string; icon: React.ReactNode }[] = [
+    { id: "thumbs", label: t("sidebar.thumbnails"), icon: <LayoutGrid size={15} /> },
+    { id: "outline", label: t("sidebar.outline"), icon: <ListTree size={15} /> },
+    { id: "attachments", label: t("sidebar.attachments"), icon: <Paperclip size={15} /> },
+    { id: "layers", label: t("sidebar.layers"), icon: <Layers size={15} /> },
+  ];
+  const current = tabs.find((x) => x.id === view) ?? tabs[0];
   return (
     <aside aria-label={t("sidebar.label")} className="flex w-[204px] shrink-0 flex-col border-r border-[var(--panel-border)] bg-[var(--panel-bg)]">
-      <div role="tablist" className="flex shrink-0 gap-1 border-b border-[var(--panel-border)] p-1.5">
-        {(["thumbs", "outline"] as const).map((v) => (
+      <div role="tablist" aria-label={t("sidebar.label")} className="flex shrink-0 items-center gap-0.5 border-b border-[var(--panel-border)] p-1.5">
+        {tabs.map((x) => (
           <button
-            key={v}
+            key={x.id}
             type="button"
             role="tab"
-            aria-selected={view === v}
-            onClick={() => setView(v)}
-            className={cx("flex-1 rounded-md py-1 text-[12px] font-medium", view === v ? "bg-accent-50 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200" : "text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10")}
+            aria-selected={current.id === x.id}
+            aria-label={x.label}
+            title={x.label}
+            onClick={() => usePrefs.getState().set({ sidebarPanel: x.id })}
+            className={cx(
+              "flex h-7 flex-1 items-center justify-center rounded-md",
+              current.id === x.id ? "bg-accent-50 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200" : "text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10",
+            )}
           >
-            {t(v === "thumbs" ? "sidebar.thumbnails" : "sidebar.outline")}
+            {x.icon}
           </button>
         ))}
       </div>
-      {view === "thumbs" ? <ThumbnailList tab={tab} /> : <OutlineTree tab={tab} />}
-      {view === "thumbs" && (
+      <div className="shrink-0 px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-[var(--text-muted)] uppercase" aria-hidden="true">
+        {current.label}
+      </div>
+      {current.id === "thumbs" ? (
+        <ThumbnailList tab={tab} />
+      ) : current.id === "outline" ? (
+        <OutlineTree tab={tab} />
+      ) : current.id === "attachments" ? (
+        <AttachmentsPanel tab={tab} />
+      ) : (
+        <LayersPanel tab={tab} />
+      )}
+      {current.id === "thumbs" && (
         <div className="shrink-0 border-t border-[var(--panel-border)] p-1">
           {count > 1 && <p className="px-1 pb-1 text-[11px] text-[var(--text-muted)]">{t("props.pages", { n: count })}</p>}
           <div className="flex justify-between" role="group" aria-label={t("toolbar.pages")}>

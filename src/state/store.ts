@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { commit, redo as historyRedo, undo as historyUndo, type HistoryState } from "./history";
+import { sanitizeScale } from "../features/annotations/measure";
 import { usePrefs } from "./prefs";
 import type { DocModel, Tab, Tool, ToolStyle } from "./types";
 
@@ -23,17 +24,42 @@ const TOOL_DEFAULTS: Partial<Record<Tool, Partial<ToolStyle>>> = {
   rect: { color: "#dc2626", width: 2 },
   ellipse: { color: "#dc2626", width: 2 },
   arrow: { color: "#dc2626", width: 2 },
+  line: { color: "#dc2626", width: 2 },
+  polygon: { color: "#dc2626", width: 2 },
+  polyline: { color: "#dc2626", width: 2 },
+  cloud: { color: "#dc2626", width: 1.5 },
   text: { color: "#111827", size: 14 },
+  textbox: { color: "#111827", size: 12, border: "#dc2626" },
+  callout: { color: "#111827", size: 12, border: "#dc2626" },
   editText: { color: "#111827", size: 12 },
+  stamp: { stampPreset: "approved", stampLabel: "", opacity: 1 },
+  check: { color: "#111827", size: 12 },
+  cross: { color: "#111827", size: 12 },
+  dot: { color: "#111827", size: 8 },
+  caret: { color: "#2563eb" },
+  replace: { color: "#dc2626" },
+  eraser: { width: 6 },
+  measureDistance: { color: "#2563eb", width: 1 },
+  measurePerimeter: { color: "#2563eb", width: 1 },
+  measureArea: { color: "#2563eb", width: 1 },
 };
 
+const MEASURE_TOOLS: Tool[] = ["measureDistance", "measurePerimeter", "measureArea"];
+
 export function toolStyle(tool: Tool): ToolStyle {
-  return { ...DEFAULT_TOOL_STYLE, ...TOOL_DEFAULTS[tool], ...usePrefs.getState().toolStyles[tool] };
+  const styles = usePrefs.getState().toolStyles;
+  const style = { ...DEFAULT_TOOL_STYLE, ...TOOL_DEFAULTS[tool], ...styles[tool] };
+  // Les trois outils de mesure partagent la même échelle.
+  if (MEASURE_TOOLS.includes(tool)) style.scale = sanitizeScale(styles.measureDistance?.scale);
+  return style;
 }
 
 export function setToolStyle(tool: Tool, patch: Partial<ToolStyle>) {
   const prefs = usePrefs.getState();
-  prefs.set({ toolStyles: { ...prefs.toolStyles, [tool]: { ...prefs.toolStyles[tool], ...patch } } });
+  const { scale, ...rest } = patch;
+  const next = { ...prefs.toolStyles, [tool]: { ...prefs.toolStyles[tool], ...rest } };
+  if (scale) next.measureDistance = { ...next.measureDistance, scale: sanitizeScale(scale) };
+  prefs.set({ toolStyles: next });
 }
 
 export type DialogState =
@@ -48,7 +74,10 @@ export type DialogState =
   | { type: "recovery"; sessions: RecoverableSession[] }
   | { type: "closeTab"; tabId: string }
   | { type: "closeWindow"; quitting: boolean }
-  | { type: "update"; version: string; notes?: string };
+  | { type: "update"; version: string; notes?: string }
+  | { type: "openLink"; url: string }
+  | { type: "docProperties" }
+  | { type: "printOptions" };
 
 export interface RecoverableSession {
   id: string;
@@ -70,12 +99,18 @@ export interface SearchMatch {
   /** Plage dans les éléments de texte de la page : [élément, décalage] de début et de fin (exclue). */
   start: [number, number];
   end: [number, number];
+  /** Extrait du texte autour du résultat (liste des résultats). */
+  snippet?: { before: string; text: string; after: string };
 }
 
 export interface SearchState {
   open: boolean;
   query: string;
   matchCase: boolean;
+  /** Mots entiers uniquement. */
+  wholeWords: boolean;
+  /** Liste des résultats affichée sous la barre de recherche. */
+  showResults: boolean;
   running: boolean;
   matches: SearchMatch[];
   current: number;
@@ -97,6 +132,14 @@ interface AppState {
   editingId: string | null;
   print: { done: number; total: number } | null;
   dragOver: boolean;
+  /** Mode lecture : barres et panneaux masqués. */
+  readMode: boolean;
+  /** Incrémenté quand la visibilité des calques change (nouveau rendu des pages). */
+  layersVersion: number;
+  /** Onglet en défilement automatique (null : aucun). */
+  autoScroll: string | null;
+  /** Lecture à voix haute en cours. */
+  reading: { tabId: string; page: number; paused: boolean } | null;
 
   addTab: (tab: Tab, activate?: boolean) => void;
   updateTab: (id: string, patch: Partial<Tab> | ((tab: Tab) => Partial<Tab>)) => void;
@@ -120,6 +163,8 @@ export const initialSearch: SearchState = {
   open: false,
   query: "",
   matchCase: false,
+  wholeWords: false,
+  showResults: false,
   running: false,
   matches: [],
   current: -1,
@@ -146,6 +191,10 @@ export const useApp = create<AppState>((set, get) => ({
   editingId: null,
   print: null,
   dragOver: false,
+  readMode: false,
+  layersVersion: 0,
+  autoScroll: null,
+  reading: null,
 
   addTab: (tab, activate = true) =>
     set((s) => ({ tabs: [...s.tabs, tab], activeTabId: activate ? tab.id : s.activeTabId ?? tab.id })),

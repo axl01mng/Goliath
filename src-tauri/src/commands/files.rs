@@ -245,3 +245,45 @@ pub fn take_launch_files(state: State<'_, AppState>) -> Vec<String> {
     let mut pending = state.pending_files.lock().unwrap();
     pending.drain(..).map(|p| to_string(&p)).collect()
 }
+
+/// Enregistre des données produites par Goliath (texte extrait, pièce jointe, image) dans un
+/// fichier que l'utilisateur choisit dans la boîte de dialogue « Enregistrer ». Corps : octets.
+/// En-tête `x-goliath-name` : nom proposé (son extension détermine le filtre).
+/// Renvoie le chemin écrit, ou `None` si l'utilisateur annule.
+#[tauri::command]
+pub async fn export_file<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    request: Request<'_>,
+) -> CmdResult<Option<String>> {
+    let name = sanitize_file_name(&header(&request, "x-goliath-name")?);
+    let bytes = raw_body(&request)?;
+    let extension = Path::new(&name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .filter(|e| !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_file_name(&name)
+        .set_can_create_directories(true)
+        .set_parent(&window);
+    if let Some(ext) = &extension {
+        dialog = dialog.add_filter(format!(".{ext}"), &[ext.as_str()]);
+    }
+    let Some(file) = dialog.blocking_save_file() else { return Ok(None) };
+    let mut path = file.into_path().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
+    if let Some(ext) = &extension {
+        let has_ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().eq_ignore_ascii_case(ext))
+            .unwrap_or(false);
+        if !has_ext {
+            let mut file_name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+            file_name.push(format!(".{ext}"));
+            path.set_file_name(file_name);
+        }
+    }
+    core_io::atomic_write(&path, bytes)?;
+    Ok(Some(to_string(&path)))
+}

@@ -5,6 +5,14 @@ import type { Tool, ToolStyle } from "./types";
 
 export type ThemePref = "system" | "light" | "dark";
 export type ZoomPref = "width" | "page" | number;
+export type ScrollModePref = "continuous" | "page";
+export type SpreadModePref = "none" | "pairs" | "cover";
+/** Couleurs des pages : d'origine, sépia (lecture douce) ou nuit (inversées). */
+export type PageThemePref = "normal" | "sepia" | "night";
+/** Contenu du panneau de droite. */
+export type RightPanelPref = "properties" | "comments";
+/** Contenu du panneau de gauche. */
+export type SidebarPanelPref = "thumbs" | "outline" | "attachments" | "layers";
 
 export interface Prefs {
   theme: ThemePref;
@@ -18,7 +26,21 @@ export interface Prefs {
   author: string;
   sidebarOpen: boolean;
   propertiesOpen: boolean;
+  rightPanel: RightPanelPref;
+  sidebarPanel: SidebarPanelPref;
   toolStyles: Partial<Record<Tool, Partial<ToolStyle>>>;
+  /** Affichage des pages : défilement continu ou page par page. */
+  scrollMode: ScrollModePref;
+  /** Pages simples, en vis-à-vis, ou en vis-à-vis avec page de couverture. */
+  spreadMode: SpreadModePref;
+  pageTheme: PageThemePref;
+  /** Grille de mise en page (1 cm) sur les pages. */
+  showGrid: boolean;
+  /** Sites dont les liens s'ouvrent sans confirmation. */
+  trustedLinkHosts: string[];
+  /** Voix de lecture à voix haute (nom de la voix du système). */
+  speechVoice: string | null;
+  speechRate: number;
 }
 
 const initialLanguage = (): Lang => {
@@ -36,7 +58,16 @@ export const DEFAULT_PREFS: Prefs = {
   author: "",
   sidebarOpen: true,
   propertiesOpen: true,
+  rightPanel: "properties",
+  sidebarPanel: "thumbs",
   toolStyles: {},
+  scrollMode: "continuous",
+  spreadMode: "none",
+  pageTheme: "normal",
+  showGrid: false,
+  trustedLinkHosts: [],
+  speechVoice: null,
+  speechRate: 1,
 };
 
 interface PrefsStore extends Prefs {
@@ -71,13 +102,24 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   if (raw.theme === "system" || raw.theme === "light" || raw.theme === "dark") out.theme = raw.theme;
   if (raw.language === "fr" || raw.language === "en") out.language = raw.language;
   if (raw.defaultZoom === "width" || raw.defaultZoom === "page") out.defaultZoom = raw.defaultZoom;
-  else if (typeof raw.defaultZoom === "number" && raw.defaultZoom >= 0.25 && raw.defaultZoom <= 4) out.defaultZoom = raw.defaultZoom;
+  else if (typeof raw.defaultZoom === "number" && raw.defaultZoom >= 0.25 && raw.defaultZoom <= 6) out.defaultZoom = raw.defaultZoom;
   if (typeof raw.saveFolder === "string" || raw.saveFolder === null) out.saveFolder = raw.saveFolder;
   for (const key of ["flattenOnSave", "autoUpdate", "sidebarOpen", "propertiesOpen"] as const) {
     if (typeof raw[key] === "boolean") out[key] = raw[key];
   }
+  if (raw.rightPanel === "properties" || raw.rightPanel === "comments") out.rightPanel = raw.rightPanel;
+  if (raw.sidebarPanel === "thumbs" || raw.sidebarPanel === "outline" || raw.sidebarPanel === "attachments" || raw.sidebarPanel === "layers") out.sidebarPanel = raw.sidebarPanel;
   if (typeof raw.author === "string") out.author = raw.author.slice(0, 120);
   if (raw.toolStyles && typeof raw.toolStyles === "object") out.toolStyles = raw.toolStyles;
+  if (raw.scrollMode === "continuous" || raw.scrollMode === "page") out.scrollMode = raw.scrollMode;
+  if (raw.spreadMode === "none" || raw.spreadMode === "pairs" || raw.spreadMode === "cover") out.spreadMode = raw.spreadMode;
+  if (raw.pageTheme === "normal" || raw.pageTheme === "sepia" || raw.pageTheme === "night") out.pageTheme = raw.pageTheme;
+  if (typeof raw.showGrid === "boolean") out.showGrid = raw.showGrid;
+  if (Array.isArray(raw.trustedLinkHosts)) {
+    out.trustedLinkHosts = raw.trustedLinkHosts.filter((h): h is string => typeof h === "string" && h.length < 256).slice(0, 200);
+  }
+  if (typeof raw.speechVoice === "string" || raw.speechVoice === null) out.speechVoice = raw.speechVoice;
+  if (typeof raw.speechRate === "number" && raw.speechRate >= 0.5 && raw.speechRate <= 2) out.speechRate = raw.speechRate;
   return out;
 }
 

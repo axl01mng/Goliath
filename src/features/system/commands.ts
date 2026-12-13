@@ -5,14 +5,16 @@
 import { t } from "../../i18n";
 import { imageAssetFromBytes } from "../../lib/image";
 import { usePrefs } from "../../state/prefs";
-import { activeTab, getTab, toast, useApp } from "../../state/store";
-import type { Tab, Tool } from "../../state/types";
+import { activeTab, getTab, setToolStyle, toast, useApp } from "../../state/store";
+import { VIEW_TOOLS, type Tab, type Tool } from "../../state/types";
 import { deleteSelection, insertImage } from "../annotations/actions";
-import { printTab } from "../export/print";
+import { CUSTOM_STAMP } from "../annotations/stamps";
 import { deletePages, duplicatePages, insertBlankPage, rotatePages } from "../pages/pageOps";
 import { nextZoom } from "../viewer/layout";
 import { stepSearch } from "../viewer/search";
-import { goToPage, requestFocus } from "../viewer/viewerEvents";
+import { goToPage, navigateHistory, requestFocus, setAutoScroll, stepPages } from "../viewer/viewerEvents";
+import { saveAsText } from "../viewer/textExport";
+import { readAloud, stopReading, togglePauseReading } from "../viewer/readAloud";
 import { detachTab } from "./autosave";
 import { backend } from "./backend";
 import { closeTab, openWithDialog } from "./documents";
@@ -22,6 +24,9 @@ import { isMac } from "../../lib/platform";
 
 export const TOOL_COMMANDS: Record<string, Tool> = {
   tool_select: "select",
+  tool_hand: "hand",
+  tool_zoom_area: "zoomArea",
+  tool_snapshot: "snapshot",
   tool_highlight: "highlight",
   tool_underline: "underline",
   tool_strikeout: "strikeout",
@@ -30,9 +35,41 @@ export const TOOL_COMMANDS: Record<string, Tool> = {
   tool_rect: "rect",
   tool_ellipse: "ellipse",
   tool_arrow: "arrow",
+  tool_line: "line",
+  tool_polygon: "polygon",
+  tool_polyline: "polyline",
+  tool_cloud: "cloud",
   tool_text: "text",
+  tool_textbox: "textbox",
+  tool_callout: "callout",
   tool_edit_text: "editText",
+  tool_stamp: "stamp",
+  tool_check: "check",
+  tool_cross: "cross",
+  tool_dot: "dot",
+  tool_caret: "caret",
+  tool_replace: "replace",
+  tool_eraser: "eraser",
+  tool_measure_distance: "measureDistance",
+  tool_measure_perimeter: "measurePerimeter",
+  tool_measure_area: "measureArea",
 };
+
+/** Choisit un modèle de tampon et active l'outil Tampon. */
+export function chooseStamp(preset: string) {
+  if (!editable()) return;
+  setToolStyle("stamp", { stampPreset: preset });
+  useApp.getState().setTool("stamp");
+  // Le libellé d'un tampon personnalisé se saisit dans le panneau de propriétés.
+  if (preset === CUSTOM_STAMP) usePrefs.getState().set({ propertiesOpen: true, rightPanel: "properties" });
+}
+
+/** Ouvre le panneau de droite sur un contenu, ou le ferme s'il l'affiche déjà. */
+function toggleRightPanel(panel: "properties" | "comments") {
+  const prefs = usePrefs.getState();
+  if (prefs.propertiesOpen && prefs.rightPanel === panel) prefs.set({ propertiesOpen: false });
+  else prefs.set({ propertiesOpen: true, rightPanel: panel });
+}
 
 function ready(): Tab | undefined {
   const tab = activeTab();
@@ -162,8 +199,7 @@ const handlers: Record<string, () => void | Promise<void>> = {
     if (tab) void saveTab(tab.id, true);
   },
   print: () => {
-    const tab = ready();
-    if (tab) void printTab(tab.id);
+    if (ready()) useApp.getState().openDialog({ type: "printOptions" });
   },
   close_tab: () => {
     const tab = activeTab();
@@ -225,7 +261,10 @@ const handlers: Record<string, () => void | Promise<void>> = {
   },
   go_to_page: () => requestFocus("page-input"),
   toggle_sidebar: () => usePrefs.getState().set({ sidebarOpen: !usePrefs.getState().sidebarOpen }),
-  toggle_properties: () => usePrefs.getState().set({ propertiesOpen: !usePrefs.getState().propertiesOpen }),
+  toggle_properties: () => toggleRightPanel("properties"),
+  toggle_comments: () => {
+    if (ready()) toggleRightPanel("comments");
+  },
   presentation: () => togglePresentation(),
   add_image: () => addImageFromDialog(false),
   add_signature: () => {
@@ -266,6 +305,65 @@ const handlers: Record<string, () => void | Promise<void>> = {
   },
   shortcuts: () => useApp.getState().openDialog({ type: "shortcuts" }),
   check_updates: () => checkForUpdates(true),
+  next_page: () => {
+    const tab = ready();
+    if (tab) stepPages(tab.id, 1);
+  },
+  prev_page: () => {
+    const tab = ready();
+    if (tab) stepPages(tab.id, -1);
+  },
+  first_page: () => {
+    const tab = ready();
+    if (tab) stepPages(tab.id, "first");
+  },
+  last_page: () => {
+    const tab = ready();
+    if (tab) stepPages(tab.id, "last");
+  },
+  nav_back: () => {
+    const tab = ready();
+    if (tab) navigateHistory(tab.id, -1);
+  },
+  nav_forward: () => {
+    const tab = ready();
+    if (tab) navigateHistory(tab.id, 1);
+  },
+  scroll_continuous: () => usePrefs.getState().set({ scrollMode: "continuous" }),
+  scroll_page: () => usePrefs.getState().set({ scrollMode: "page" }),
+  spread_none: () => usePrefs.getState().set({ spreadMode: "none" }),
+  spread_pairs: () => usePrefs.getState().set({ spreadMode: "pairs" }),
+  spread_cover: () => usePrefs.getState().set({ spreadMode: "cover" }),
+  page_theme_normal: () => usePrefs.getState().set({ pageTheme: "normal" }),
+  page_theme_sepia: () => usePrefs.getState().set({ pageTheme: "sepia" }),
+  page_theme_night: () => usePrefs.getState().set({ pageTheme: "night" }),
+  toggle_grid: () => usePrefs.getState().set({ showGrid: !usePrefs.getState().showGrid }),
+  read_mode: () => {
+    if (!useApp.getState().readMode && !ready()) return;
+    useApp.setState((s) => ({ readMode: !s.readMode }));
+  },
+  auto_scroll: () => {
+    const tab = ready();
+    if (!tab) return;
+    setAutoScroll(tab.id, useApp.getState().autoScroll === tab.id ? 0 : 60);
+  },
+  doc_properties: () => {
+    if (ready()) useApp.getState().openDialog({ type: "docProperties" });
+  },
+  save_text: () => {
+    const tab = ready();
+    if (tab) void saveAsText(tab.id);
+  },
+  read_page: () => {
+    const tab = ready();
+    if (tab) void readAloud(tab.id, "page");
+  },
+  read_document: () => {
+    const tab = ready();
+    if (tab) void readAloud(tab.id, "document");
+  },
+  read_pause: () => togglePauseReading(),
+  read_stop: () => stopReading(),
   set_default: async () => {
     if (isMac || !(await backend.openDefaultAppsSettings())) useApp.getState().openDialog({ type: "prefs" });
   },
@@ -288,7 +386,7 @@ export function runCommand(id: string, source: "menu" | "key" | "ui" = "ui") {
   }
   const tool = TOOL_COMMANDS[id];
   if (tool) {
-    if (tool !== "select" && !editable()) return;
+    if ((VIEW_TOOLS as readonly Tool[]).includes(tool) ? !ready() && tool !== "select" : !editable()) return;
     useApp.getState().setTool(tool);
     return;
   }

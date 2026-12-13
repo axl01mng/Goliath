@@ -28,6 +28,7 @@ import {
   popGraphicsState,
   pushGraphicsState,
   rectangle,
+  setCharacterSqueeze,
   setFillingRgbColor,
   setFontAndSize,
   setGraphicsState,
@@ -36,14 +37,29 @@ import {
   setLineWidth,
   setStrokingRgbColor,
   setTextMatrix,
+  setTextRenderingMode,
   showText,
   stroke,
+  TextRenderingMode,
 } from "pdf-lib";
 import { hexToRgb01 } from "../../lib/color";
 import { arrowHead, baseToDisplay, displayRectToBase, rectFromPoints, rotatedSize } from "../../lib/geometry";
-import type { Annotation, FontFamily, ImageAsset, NoteAnnotation, Point, Rotation, TextAnnotation } from "../../state/types";
-import { NOTE_SIZE } from "../annotations/geometry";
-import { boxLocalMatrix, type Matrix } from "./coords";
+import type {
+  Annotation,
+  FontFamily,
+  ImageAsset,
+  MeasureAnnotation,
+  NoteAnnotation,
+  Point,
+  Rotation,
+  StampAnnotation,
+  TextAnnotation,
+} from "../../state/types";
+import { cloudRadius, NOTE_SIZE } from "../annotations/geometry";
+import { labelAnchor, MEASURE_FONT_SIZE, measureLabel } from "../annotations/measure";
+import { calloutLine, caretPath, cloudPath, markPath, markStrokeWidth, openArrowHead, polyPath, type PathSeg } from "../annotations/shapes";
+import { stampLayout } from "../annotations/stamps";
+import { boxLocalMatrix, rotatedBounds, type Matrix } from "./coords";
 import { BASELINE_OFFSET, LINE_HEIGHT, TEXT_PADDING, sanitizeForCharset, wrapText } from "./text";
 
 export interface ResourceSink {
@@ -228,13 +244,168 @@ function smoothPathOps(points: Point[]): PDFOperator[] {
   return ops;
 }
 
+/** Tracé partagé avec l'affichage SVG, en opérateurs PDF. */
+function pathOps(segs: PathSeg[]): PDFOperator[] {
+  return segs.map((seg) => {
+    switch (seg.op) {
+      case "M":
+        return moveTo(seg.p.x, seg.p.y);
+      case "L":
+        return lineTo(seg.p.x, seg.p.y);
+      case "C":
+        return appendBezierCurve(seg.c1.x, seg.c1.y, seg.c2.x, seg.c2.y, seg.p.x, seg.p.y);
+      case "Z":
+        return closePath();
+    }
+  });
+}
+
+/** Rectangle aux coins arrondis (repère quelconque). */
+function roundedRectOps(x: number, y: number, w: number, h: number, r: number): PDFOperator[] {
+  const k = r * KAPPA;
+  return [
+    moveTo(x + r, y),
+    lineTo(x + w - r, y),
+    appendBezierCurve(x + w - r + k, y, x + w, y + r - k, x + w, y + r),
+    lineTo(x + w, y + h - r),
+    appendBezierCurve(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h),
+    lineTo(x + r, y + h),
+    appendBezierCurve(x + r - k, y + h, x, y + h - r + k, x, y + h - r),
+    lineTo(x, y + r),
+    appendBezierCurve(x, y + r - k, x + r - k, y, x + r, y),
+    closePath(),
+  ];
+}
+
+/**
+ * Une ligne de texte de largeur imposée (compression horizontale) : le texte occupe exactement
+ * la même place qu'à l'écran, quelle que soit la police utilisée par l'affichage.
+ */
+function fittedTextOps(font: PDFFont, fontName: PDFName, text: string, size: number, x: number, baseline: number, width: number): PDFOperator[] {
+  const natural = font.widthOfTextAtSize(text, size);
+  const squeeze = natural > 0 ? (width / natural) * 100 : 100;
+  return [
+    beginText(),
+    setFontAndSize(fontName, size),
+    setCharacterSqueeze(Math.round(squeeze * 100) / 100),
+    setTextMatrix(1, 0, 0, 1, x, baseline),
+    showText(font.encodeText(text)),
+    endText(),
+  ];
+}
+
+async function stampOps(a: StampAnnotation, res: DocResources, sink: ResourceSink): Promise<PDFOperator[]> {
+  const L = stampLayout(a.rect, a.label, a.detail);
+  const { w, h } = a.rect;
+  const ops: PDFOperator[] = [
+    setGraphicsState(sink.extGState(res.graphicsState(a.opacity, false))),
+    concatTransformationMatrix(...boxLocalMatrix(a.rect, a.rotation)),
+    setStrokingRgbColor(...rgb(a.color)),
+    setFillingRgbColor(1, 1, 1),
+    setLineWidth(L.border),
+  ];
+  // Fond blanc translucide comme à l'écran : état graphique dédié.
+  ops.push(pushGraphicsState(), setGraphicsState(sink.extGState(res.graphicsState(a.opacity * 0.35, false))));
+  ops.push(...roundedRectOps(L.border / 2, L.border / 2, w - L.border, h - L.border, L.radius), fill(), popGraphicsState());
+  ops.push(...roundedRectOps(L.border / 2, L.border / 2, w - L.border, h - L.border, L.radius), stroke());
+  const bold = await res.font("helvetica", true, false);
+  const label = sanitizeForCharset(a.label, res.charset(bold));
+  if (label.replaced) res.warnings.add("chars");
+  ops.push(setFillingRgbColor(...rgb(a.color)));
+  ops.push(...fittedTextOps(bold, sink.font(bold.ref), label.text, L.labelSize, (w - L.labelWidth) / 2, h - L.labelBaseline, L.labelWidth));
+  if (a.detail) {
+    const regular = await res.font("helvetica", false, false);
+    const detail = sanitizeForCharset(a.detail, res.charset(regular));
+    if (detail.replaced) res.warnings.add("chars");
+    ops.push(...fittedTextOps(regular, sink.font(regular.ref), detail.text, L.detailSize, (w - L.detailWidth) / 2, h - L.detailBaseline, L.detailWidth));
+  }
+  return ops;
+}
+
+async function measureOps(a: MeasureAnnotation, res: DocResources, sink: ResourceSink, lang: "fr" | "en"): Promise<PDFOperator[]> {
+  const closed = a.kind === "area";
+  const pts = a.points;
+  const ops: PDFOperator[] = [
+    setGraphicsState(sink.extGState(res.graphicsState(a.opacity, false))),
+    setStrokingRgbColor(...rgb(a.color)),
+    setLineWidth(a.width),
+    setLineCap(LineCapStyle.Round),
+    setLineJoin(LineJoinStyle.Round),
+  ];
+  if (closed && pts.length > 2) {
+    ops.push(pushGraphicsState(), setGraphicsState(sink.extGState(res.graphicsState(a.opacity * 0.08, false))), setFillingRgbColor(...rgb(a.color)));
+    ops.push(...pathOps(polyPath(pts, true)), fill(), popGraphicsState());
+  }
+  ops.push(...pathOps(polyPath(pts, closed)), stroke());
+  if (a.kind === "distance" && pts.length >= 2) {
+    const tick = Math.max(4, a.width * 3);
+    for (const [p, q] of [[pts[0], pts[pts.length - 1]], [pts[pts.length - 1], pts[0]]]) {
+      const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const nx = (-(q.y - p.y) / len) * tick;
+      const ny = ((q.x - p.x) / len) * tick;
+      ops.push(moveTo(p.x - nx, p.y - ny), lineTo(p.x + nx, p.y + ny), stroke());
+    }
+  }
+  const font = await res.font("helvetica", true, false);
+  const text = sanitizeForCharset(measureLabel(a, lang), res.charset(font)).text;
+  const size = MEASURE_FONT_SIZE;
+  const width = font.widthOfTextAtSize(text, size);
+  const anchor = labelAnchor(a);
+  const box = { x: anchor.x - width / 2, y: anchor.y - size / 2, w: width, h: size };
+  const fontName = sink.font(font.ref);
+  ops.push(
+    pushGraphicsState(),
+    concatTransformationMatrix(...boxLocalMatrix(box, a.labelRotation ?? 0)),
+    beginText(),
+    setFontAndSize(fontName, size),
+    setTextMatrix(1, 0, 0, 1, 0, size * 0.15),
+    setStrokingRgbColor(1, 1, 1),
+    setLineWidth(2.5),
+    setLineJoin(LineJoinStyle.Round),
+    setTextRenderingMode(TextRenderingMode.Outline),
+    showText(font.encodeText(text)),
+    setTextRenderingMode(TextRenderingMode.Fill),
+    setFillingRgbColor(...rgb(a.color)),
+    setTextMatrix(1, 0, 0, 1, 0, size * 0.15),
+    showText(font.encodeText(text)),
+    endText(),
+    popGraphicsState(),
+  );
+  return ops;
+}
+
 async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink): Promise<PDFOperator[]> {
   const font = await res.font(a.font, a.bold, a.italic);
   const { text, replaced } = sanitizeForCharset(a.text, res.charset(font));
   if (replaced) res.warnings.add("chars");
-  const ops: PDFOperator[] = [concatTransformationMatrix(...boxLocalMatrix(a.rect, a.rotation))];
+  const ops: PDFOperator[] = [];
+  // Trait de légende (dans l'espace de base, avant le repère de la boîte).
+  if (a.callout) {
+    const line = calloutLine(a.callout, rotatedBounds(a.rect, a.rotation));
+    if (line) {
+      const width = a.borderWidth ?? 1;
+      const [p, tip, q] = openArrowHead(line[1], line[0], Math.max(6, width * 5));
+      ops.push(
+        setStrokingRgbColor(...rgb(a.border ?? a.color)),
+        setLineWidth(width),
+        setLineCap(LineCapStyle.Round),
+        setLineJoin(LineJoinStyle.Round),
+        moveTo(line[0].x, line[0].y),
+        lineTo(line[1].x, line[1].y),
+        moveTo(p.x, p.y),
+        lineTo(tip.x, tip.y),
+        lineTo(q.x, q.y),
+        stroke(),
+      );
+    }
+  }
+  ops.push(concatTransformationMatrix(...boxLocalMatrix(a.rect, a.rotation)));
   if (a.background) {
     ops.push(setFillingRgbColor(...rgb(a.background)), rectangle(0, 0, a.rect.w, a.rect.h), fill());
+  }
+  if (a.border) {
+    const bw = a.borderWidth ?? 1;
+    ops.push(setStrokingRgbColor(...rgb(a.border)), setLineWidth(bw), setLineJoin(LineJoinStyle.Miter), rectangle(bw / 2, bw / 2, a.rect.w - bw, a.rect.h - bw), stroke());
   }
   const inner = Math.max(1, a.rect.w - 2 * TEXT_PADDING);
   const lines = wrapText(text, inner, (s) => font.widthOfTextAtSize(s, a.size));
@@ -345,6 +516,8 @@ async function flatNoteOps(
 export interface PaintOptions {
   /** Vrai pour l'aplatissement (les notes affichent alors leur texte). */
   flatten: boolean;
+  /** Langue des libellés calculés (mesures). */
+  lang?: "fr" | "en";
   /** Taille de base de la page et rotation ajoutée par l'utilisateur. */
   page?: { width: number; height: number; rotation: Rotation };
 }
@@ -376,6 +549,10 @@ export async function paintAnnotation(
         const lw = Math.max(0.75, r.h * 0.075);
         const y = a.type === "underline" ? r.y + r.h - lw / 2 - r.h * 0.04 : r.y + r.h * 0.55;
         body.push(setLineWidth(lw), moveTo(r.x, y), lineTo(r.x + r.w, y), stroke());
+      }
+      const last = a.rects[a.rects.length - 1];
+      if (a.replace && last) {
+        body.push(setFillingRgbColor(...rgb(a.color)), ...pathOps(caretPath({ x: last.x + last.w, y: last.y + last.h }, Math.max(6, last.h * 0.6))), fill());
       }
       break;
     }
@@ -421,6 +598,49 @@ export async function paintAnnotation(
       );
       break;
     }
+    case "line":
+      body.push(
+        setGraphicsState(sink.extGState(res.graphicsState(opacity, false))),
+        setStrokingRgbColor(...rgb(a.color)),
+        setLineWidth(a.width),
+        setLineCap(LineCapStyle.Round),
+        moveTo(a.from.x, a.from.y),
+        lineTo(a.to.x, a.to.y),
+        stroke(),
+      );
+      break;
+    case "polygon":
+    case "polyline":
+    case "cloud": {
+      const segs = a.type === "cloud" ? cloudPath(a.points, cloudRadius(a.width)) : polyPath(a.points, a.type === "polygon");
+      const filled = a.type !== "polyline" && !!a.fill;
+      body.push(
+        setGraphicsState(sink.extGState(res.graphicsState(opacity, false))),
+        setStrokingRgbColor(...rgb(a.color)),
+        setLineWidth(a.width),
+        setLineCap(LineCapStyle.Round),
+        setLineJoin(LineJoinStyle.Round),
+      );
+      if (filled) body.push(setFillingRgbColor(...rgb(a.fill!)));
+      body.push(...pathOps(segs), filled ? (a.width > 0 ? fillAndStroke() : fill()) : stroke());
+      break;
+    }
+    case "measure":
+      body.push(...(await measureOps(a, res, sink, options.lang ?? "fr")));
+      break;
+    case "stamp":
+      body.push(...(await stampOps(a, res, sink)));
+      break;
+    case "mark": {
+      const segs = markPath(a.shape, a.rect);
+      body.push(setStrokingRgbColor(...rgb(a.color)), setFillingRgbColor(...rgb(a.color)));
+      if (a.shape === "dot") body.push(...pathOps(segs), fill());
+      else body.push(setLineWidth(markStrokeWidth(a.rect, a.width)), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), ...pathOps(segs), stroke());
+      break;
+    }
+    case "caret":
+      body.push(setFillingRgbColor(...rgb(a.color)), ...pathOps(caretPath(a.at, a.size)), fill());
+      break;
     case "note":
       body.push(...(options.flatten ? await flatNoteOps(a, res, sink, options.page) : noteIconOps(a)));
       break;

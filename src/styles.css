@@ -14,6 +14,7 @@
   --color-accent-700: #4338ca;
   --color-accent-800: #3730a3;
   --color-accent-900: #312e81;
+  --color-accent-950: #1e1b4b;
 }
 
 :root {
@@ -103,6 +104,74 @@ select,
 
 .page.selected-page {
   outline: 2px solid var(--focus);
+}
+
+/* Couleurs des pages (lecture) : sépia ou nuit. Seul le rendu du document change. */
+.viewer[data-page-theme="sepia"] .page {
+  background: #f4ecd8;
+}
+.viewer[data-page-theme="sepia"] .page canvas.page-canvas {
+  filter: sepia(0.55) brightness(0.97) contrast(0.95);
+}
+.viewer[data-page-theme="night"] .page {
+  background: #16181d;
+}
+.viewer[data-page-theme="night"] .page canvas.page-canvas {
+  filter: invert(0.92) hue-rotate(180deg) brightness(0.95);
+}
+
+/* Grille de mise en page (1 cm) */
+.viewer.show-grid .page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgb(59 130 246 / 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(59 130 246 / 0.28) 1px, transparent 1px);
+  background-size: var(--grid-size) var(--grid-size);
+}
+
+/* Liens du document */
+.link-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.page-link {
+  position: absolute;
+  cursor: pointer;
+  border-radius: 2px;
+  background: transparent;
+}
+.page-link:hover {
+  background: rgb(79 70 229 / 0.1);
+  outline: 1px solid rgb(79 70 229 / 0.35);
+}
+.page-link:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.viewer[data-tool="hand"] .page-link {
+  cursor: pointer;
+}
+.viewer[data-tool="hand"] .textLayer :is(span, br) {
+  cursor: inherit;
+}
+
+/* Zone tracée (zoom sur une zone, instantané) */
+.marquee {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  border: 1px dashed #4f46e5;
+  background: rgb(79 70 229 / 0.08);
+}
+.marquee.snapshot {
+  border-style: solid;
+  background: rgb(14 165 233 / 0.1);
+  border-color: #0284c7;
 }
 
 /* Couche de texte de PDF.js (pdf_viewer.css, simplifiée) */
@@ -337,6 +406,10 @@ select,
   #print-root img:last-child {
     break-after: auto;
     page-break-after: auto;
+  }
+  #print-root img.actual-size {
+    margin: 0 auto;
+    max-width: none;
   }
 }
 

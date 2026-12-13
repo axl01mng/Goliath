@@ -5,10 +5,15 @@
 import { memo, type CSSProperties } from "react";
 import { arrowHead, smoothPathD } from "../../lib/geometry";
 import { assetUrl } from "../../lib/image";
+import { usePrefs } from "../../state/prefs";
 import { getAsset } from "../../state/registry";
-import type { Annotation, NoteAnnotation, TextAnnotation } from "../../state/types";
+import type { Annotation, MeasureAnnotation, NoteAnnotation, StampAnnotation, TextAnnotation } from "../../state/types";
+import { rotatedBounds } from "../export/coords";
 import { CSS_FONT, TEXT_PADDING } from "../export/text";
-import { NOTE_SIZE } from "./geometry";
+import { cloudRadius, NOTE_SIZE } from "./geometry";
+import { labelAnchor, MEASURE_FONT_SIZE, measureLabel } from "./measure";
+import { calloutLine, caretPath, cloudPath, markPath, markStrokeWidth, openArrowHead, polyPath, toSvgPath } from "./shapes";
+import { stampLayout } from "./stamps";
 
 export const NotePath = memo(function NotePath({ a }: { a: NoteAnnotation }) {
   const { x, y } = a.at;
@@ -26,7 +31,108 @@ export const NotePath = memo(function NotePath({ a }: { a: NoteAnnotation }) {
   );
 });
 
-/** Forme SVG d'une annotation (tout sauf le texte libre). */
+function StampShape({ a }: { a: StampAnnotation }) {
+  const { x, y, w, h } = a.rect;
+  const L = stampLayout(a.rect, a.label, a.detail);
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  return (
+    <g opacity={a.opacity} transform={a.rotation ? `rotate(${a.rotation} ${cx} ${cy})` : undefined}>
+      <rect
+        x={x + L.border / 2}
+        y={y + L.border / 2}
+        width={w - L.border}
+        height={h - L.border}
+        rx={L.radius}
+        fill="rgba(255,255,255,0.35)"
+        stroke={a.color}
+        strokeWidth={L.border}
+      />
+      <text
+        x={cx}
+        y={y + L.labelBaseline}
+        fill={a.color}
+        fontFamily={CSS_FONT.helvetica}
+        fontWeight={700}
+        fontSize={L.labelSize}
+        textAnchor="middle"
+        textLength={L.labelWidth}
+        lengthAdjust="spacingAndGlyphs"
+      >
+        {a.label}
+      </text>
+      {a.detail && (
+        <text
+          x={cx}
+          y={y + L.detailBaseline}
+          fill={a.color}
+          fontFamily={CSS_FONT.helvetica}
+          fontSize={L.detailSize}
+          textAnchor="middle"
+          textLength={L.detailWidth}
+          lengthAdjust="spacingAndGlyphs"
+        >
+          {a.detail}
+        </text>
+      )}
+    </g>
+  );
+}
+
+function MeasureShape({ a }: { a: MeasureAnnotation }) {
+  const lang = usePrefs((s) => s.language);
+  const label = measureLabel(a, lang);
+  const anchor = labelAnchor(a);
+  const closed = a.kind === "area";
+  const pts = a.points;
+  const tick = Math.max(4, a.width * 3);
+  const ends =
+    a.kind === "distance" && pts.length >= 2
+      ? [pts[0], pts[pts.length - 1]].map((p, i) => {
+          const q = i === 0 ? pts[pts.length - 1] : pts[0];
+          const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+          const nx = (-(q.y - p.y) / len) * tick;
+          const ny = ((q.x - p.x) / len) * tick;
+          return `M${p.x - nx} ${p.y - ny}L${p.x + nx} ${p.y + ny}`;
+        })
+      : [];
+  const rotation = a.labelRotation ?? 0;
+  return (
+    <g opacity={a.opacity}>
+      <path
+        d={toSvgPath(polyPath(pts, closed))}
+        fill={closed ? a.color : "none"}
+        fillOpacity={closed ? 0.08 : undefined}
+        stroke={a.color}
+        strokeWidth={a.width}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      {ends.map((d, i) => (
+        <path key={i} d={d} stroke={a.color} strokeWidth={a.width} />
+      ))}
+      <g transform={rotation ? `rotate(${rotation} ${anchor.x} ${anchor.y})` : undefined}>
+        <text
+          x={anchor.x}
+          y={anchor.y + MEASURE_FONT_SIZE * 0.35}
+          fontFamily={CSS_FONT.helvetica}
+          fontSize={MEASURE_FONT_SIZE}
+          fontWeight={700}
+          textAnchor="middle"
+          fill={a.color}
+          stroke="#fff"
+          strokeWidth={2.5}
+          paintOrder="stroke"
+          strokeLinejoin="round"
+        >
+          {label}
+        </text>
+      </g>
+    </g>
+  );
+}
+
+/** Forme SVG d'une annotation (tout sauf le texte libre lui-même). */
 export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: Annotation; tabId: string }) {
   switch (a.type) {
     case "highlight":
@@ -38,7 +144,8 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
         </g>
       );
     case "underline":
-    case "strikeout":
+    case "strikeout": {
+      const last = a.rects[a.rects.length - 1];
       return (
         <g stroke={a.color} opacity={a.opacity}>
           {a.rects.map((r, i) => {
@@ -46,8 +153,10 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
             const y = a.type === "underline" ? r.y + r.h - lw / 2 - r.h * 0.04 : r.y + r.h * 0.55;
             return <line key={i} x1={r.x} x2={r.x + r.w} y1={y} y2={y} strokeWidth={lw} />;
           })}
+          {a.replace && last && <path d={toSvgPath(caretPath({ x: last.x + last.w, y: last.y + last.h }, Math.max(6, last.h * 0.6)))} fill={a.color} stroke="none" />}
         </g>
       );
+    }
     case "ink":
       return (
         <g fill="none" stroke={a.color} strokeWidth={a.width} strokeLinecap="round" strokeLinejoin="round" opacity={a.opacity}>
@@ -92,8 +201,40 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
         </g>
       );
     }
+    case "line":
+      return <line x1={a.from.x} y1={a.from.y} x2={a.to.x} y2={a.to.y} stroke={a.color} strokeWidth={a.width} strokeLinecap="round" opacity={a.opacity} />;
+    case "polygon":
+    case "polyline":
+    case "cloud": {
+      const segs = a.type === "cloud" ? cloudPath(a.points, cloudRadius(a.width)) : polyPath(a.points, a.type === "polygon");
+      return (
+        <path
+          d={toSvgPath(segs)}
+          fill={a.type !== "polyline" && a.fill ? a.fill : "none"}
+          stroke={a.color}
+          strokeWidth={a.width}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          opacity={a.opacity}
+        />
+      );
+    }
+    case "measure":
+      return <MeasureShape a={a} />;
     case "note":
       return <NotePath a={a} />;
+    case "caret":
+      return <path d={toSvgPath(caretPath(a.at, a.size))} fill={a.color} />;
+    case "mark": {
+      const segs = markPath(a.shape, a.rect);
+      return a.shape === "dot" ? (
+        <path d={toSvgPath(segs)} fill={a.color} />
+      ) : (
+        <path d={toSvgPath(segs)} fill="none" stroke={a.color} strokeWidth={markStrokeWidth(a.rect, a.width)} strokeLinecap="round" strokeLinejoin="round" />
+      );
+    }
+    case "stamp":
+      return <StampShape a={a} />;
     case "image": {
       const asset = getAsset(tabId, a.assetId);
       const cx = a.rect.x + a.rect.w / 2;
@@ -116,13 +257,27 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
         />
       );
     }
-    case "text":
-      return null;
+    case "text": {
+      // La boîte elle-même est affichée en HTML (édition en place) ; ici, le trait de légende.
+      if (!a.callout) return null;
+      const line = calloutLine(a.callout, rotatedBounds(a.rect, a.rotation));
+      if (!line) return null;
+      const color = a.border ?? a.color;
+      const width = a.borderWidth ?? 1;
+      const [p, tip, q] = openArrowHead(line[1], line[0], Math.max(6, width * 5));
+      return (
+        <g stroke={color} strokeWidth={width} fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <line x1={line[0].x} y1={line[0].y} x2={line[1].x} y2={line[1].y} />
+          <polyline points={`${p.x},${p.y} ${tip.x},${tip.y} ${q.x},${q.y}`} />
+        </g>
+      );
+    }
   }
 });
 
 /** Style CSS d'une boîte de texte libre (dans l'espace de base). */
 export function textBoxStyle(a: TextAnnotation): CSSProperties {
+  const border = a.border ? (a.borderWidth ?? 1) : 0;
   return {
     left: a.rect.x,
     top: a.rect.y,
@@ -137,6 +292,9 @@ export function textBoxStyle(a: TextAnnotation): CSSProperties {
     color: a.color,
     textAlign: a.align,
     background: a.background ?? "transparent",
+    // Contour à l'intérieur de la boîte, sans décaler le texte (comme dans le PDF).
+    outline: border ? `${border}px solid ${a.border}` : undefined,
+    outlineOffset: border ? -border : undefined,
     transform: a.rotation ? `rotate(${a.rotation}deg)` : undefined,
   };
 }

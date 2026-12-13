@@ -27,6 +27,13 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "menu_annotate" => tr!("Annoter", "Annotate"),
         "menu_pages" => tr!("Pages", "Pages"),
         "menu_window" => tr!("Fenêtre", "Window"),
+        "menu_page_display" => tr!("Affichage des pages", "Page Display"),
+        "menu_page_colors" => tr!("Couleur des pages", "Page Colors"),
+        "menu_navigation" => tr!("Navigation", "Navigation"),
+        "menu_read_aloud" => tr!("Lecture à voix haute", "Read Aloud"),
+        "menu_draw" => tr!("Dessin et formes", "Drawing and Shapes"),
+        "menu_fill_sign" => tr!("Remplir et signer", "Fill and Sign"),
+        "menu_measure" => tr!("Mesure", "Measure"),
         "menu_help" => tr!("Aide", "Help"),
         "menu_recent" => tr!("Ouvrir un fichier récent", "Open Recent"),
         "recent_empty" => tr!("Aucun fichier récent", "No Recent Files"),
@@ -40,6 +47,8 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "save" => tr!("Enregistrer", "Save"),
         "save_as" => tr!("Enregistrer sous…", "Save As…"),
         "print" => tr!("Imprimer…", "Print…"),
+        "save_text" => tr!("Enregistrer comme texte…", "Save as Text…"),
+        "doc_properties" => tr!("Propriétés du document…", "Document Properties…"),
         "close_tab" => tr!("Fermer l'onglet", "Close Tab"),
         "close_window" => tr!("Fermer la fenêtre", "Close Window"),
         "undo" => tr!("Annuler", "Undo"),
@@ -60,8 +69,49 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "go_to_page" => tr!("Aller à la page…", "Go to Page…"),
         "toggle_sidebar" => tr!("Afficher/masquer les miniatures", "Toggle Thumbnails"),
         "toggle_properties" => tr!("Afficher/masquer les propriétés", "Toggle Properties"),
+        "toggle_comments" => tr!("Afficher/masquer les commentaires", "Toggle Comments"),
         "presentation" => tr!("Mode présentation", "Presentation Mode"),
+        "read_mode" => tr!("Mode lecture", "Reading Mode"),
+        "auto_scroll" => tr!("Défilement automatique", "Automatic Scrolling"),
+        "scroll_continuous" => tr!("Défilement continu", "Continuous Scrolling"),
+        "scroll_page" => tr!("Page par page", "Single Page"),
+        "spread_none" => tr!("Pages seules", "Single Pages"),
+        "spread_pairs" => tr!("Deux pages", "Two Pages"),
+        "spread_cover" => tr!("Deux pages, couverture à part", "Two Pages, Separate Cover"),
+        "page_theme_normal" => tr!("Couleurs d'origine", "Original Colors"),
+        "page_theme_sepia" => tr!("Sépia", "Sepia"),
+        "page_theme_night" => tr!("Nuit (couleurs inversées)", "Night (Inverted Colors)"),
+        "toggle_grid" => tr!("Afficher/masquer la grille", "Toggle Grid"),
+        "first_page" => tr!("Première page", "First Page"),
+        "prev_page" => tr!("Page précédente", "Previous Page"),
+        "next_page" => tr!("Page suivante", "Next Page"),
+        "last_page" => tr!("Dernière page", "Last Page"),
+        "nav_back" => tr!("Vue précédente", "Previous View"),
+        "nav_forward" => tr!("Vue suivante", "Next View"),
+        "read_page" => tr!("Lire cette page", "Read This Page"),
+        "read_document" => tr!("Lire jusqu'à la fin du document", "Read to End of Document"),
+        "read_pause" => tr!("Pause / reprendre", "Pause / Resume"),
+        "read_stop" => tr!("Arrêter la lecture", "Stop Reading"),
         "tool_select" => tr!("Sélection", "Select"),
+        "tool_hand" => tr!("Main", "Hand"),
+        "tool_zoom_area" => tr!("Zoom sur une zone", "Zoom to Area"),
+        "tool_snapshot" => tr!("Capture d'une zone", "Snapshot"),
+        "tool_replace" => tr!("Remplacer du texte", "Replace Text"),
+        "tool_caret" => tr!("Insérer du texte", "Insert Text"),
+        "tool_textbox" => tr!("Zone de texte", "Text Box"),
+        "tool_callout" => tr!("Légende", "Callout"),
+        "tool_eraser" => tr!("Gomme", "Eraser"),
+        "tool_line" => tr!("Ligne", "Line"),
+        "tool_polygon" => tr!("Polygone", "Polygon"),
+        "tool_polyline" => tr!("Ligne brisée", "Polyline"),
+        "tool_cloud" => tr!("Nuage", "Cloud"),
+        "tool_stamp" => tr!("Tampon", "Stamp"),
+        "tool_check" => tr!("Coche", "Check Mark"),
+        "tool_cross" => tr!("Croix", "Cross"),
+        "tool_dot" => tr!("Point", "Dot"),
+        "tool_measure_distance" => tr!("Distance", "Distance"),
+        "tool_measure_perimeter" => tr!("Périmètre", "Perimeter"),
+        "tool_measure_area" => tr!("Aire", "Area"),
         "tool_highlight" => tr!("Surligner", "Highlight"),
         "tool_underline" => tr!("Souligner", "Underline"),
         "tool_strikeout" => tr!("Barrer", "Strikethrough"),
@@ -126,8 +176,18 @@ pub fn accelerator(key: &str) -> Option<&'static str> {
         "fit_width" => "CmdOrCtrl+1",
         "fit_page" => "CmdOrCtrl+2",
         "go_to_page" => "CmdOrCtrl+Alt+G",
-        "toggle_sidebar" => "CmdOrCtrl+Alt+1",
-        "toggle_properties" => "CmdOrCtrl+Alt+2",
+        // Sous Windows, AltGr équivaut à Ctrl+Alt : Ctrl+Alt+chiffre bloquerait la saisie de
+        // « ~ », « # »… (clavier français). L'interface gère ces raccourcis hors des champs.
+        "toggle_sidebar" if IS_MAC => "Cmd+Alt+1",
+        "toggle_properties" if IS_MAC => "Cmd+Alt+2",
+        "toggle_comments" if IS_MAC => "Cmd+Alt+3",
+        "read_mode" if IS_MAC => "Cmd+Ctrl+H",
+        "read_mode" => "Ctrl+H",
+        "auto_scroll" => "CmdOrCtrl+Shift+H",
+        "next_page" => "CmdOrCtrl+PageDown",
+        "prev_page" => "CmdOrCtrl+PageUp",
+        "nav_back" if IS_MAC => "Cmd+[",
+        "nav_forward" if IS_MAC => "Cmd+]",
         "presentation" if IS_MAC => "Cmd+Shift+F",
         "presentation" => "F5",
         "rotate_cw" => "CmdOrCtrl+R",
@@ -190,7 +250,9 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .separator()
             .item(&it("save")?)
             .item(&it("save_as")?)
+            .item(&it("save_text")?)
             .separator()
+            .item(&it("doc_properties")?)
             .item(&it("print")?)
             .separator()
             .item(&it("close_tab")?)
@@ -222,6 +284,46 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         b.build()?
     };
 
+    let page_display_menu = submenu(
+        app,
+        label(lang, "menu_page_display"),
+        &[
+            &it("scroll_continuous")?,
+            &it("scroll_page")?,
+            &sep()?,
+            &it("spread_none")?,
+            &it("spread_pairs")?,
+            &it("spread_cover")?,
+        ],
+    )?;
+
+    let page_colors_menu = submenu(
+        app,
+        label(lang, "menu_page_colors"),
+        &[&it("page_theme_normal")?, &it("page_theme_sepia")?, &it("page_theme_night")?],
+    )?;
+
+    let navigation_menu = submenu(
+        app,
+        label(lang, "menu_navigation"),
+        &[
+            &it("first_page")?,
+            &it("prev_page")?,
+            &it("next_page")?,
+            &it("last_page")?,
+            &it("go_to_page")?,
+            &sep()?,
+            &it("nav_back")?,
+            &it("nav_forward")?,
+        ],
+    )?;
+
+    let read_aloud_menu = submenu(
+        app,
+        label(lang, "menu_read_aloud"),
+        &[&it("read_page")?, &it("read_document")?, &it("read_pause")?, &it("read_stop")?],
+    )?;
+
     let view_menu = submenu(
         app,
         label(lang, "menu_view"),
@@ -232,11 +334,18 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &it("fit_width")?,
             &it("fit_page")?,
             &sep()?,
-            &it("go_to_page")?,
+            &page_display_menu,
+            &page_colors_menu,
+            &it("toggle_grid")?,
+            &navigation_menu,
             &sep()?,
             &it("toggle_sidebar")?,
             &it("toggle_properties")?,
+            &it("toggle_comments")?,
             &sep()?,
+            &it("read_mode")?,
+            &it("auto_scroll")?,
+            &read_aloud_menu,
             &it("presentation")?,
         ],
     )?;
@@ -246,20 +355,53 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         label(lang, "menu_annotate"),
         &[
             &it("tool_select")?,
+            &it("tool_hand")?,
+            &it("tool_zoom_area")?,
+            &it("tool_snapshot")?,
             &sep()?,
             &it("tool_highlight")?,
             &it("tool_underline")?,
             &it("tool_strikeout")?,
+            &it("tool_replace")?,
+            &it("tool_caret")?,
             &it("tool_note")?,
             &sep()?,
+            &it("tool_text")?,
+            &it("tool_textbox")?,
+            &it("tool_callout")?,
+            &it("tool_edit_text")?,
+            &sep()?,
+            &it("tool_stamp")?,
+        ],
+    )?;
+
+    let draw_menu = submenu(
+        app,
+        label(lang, "menu_draw"),
+        &[
             &it("tool_ink")?,
+            &it("tool_eraser")?,
+            &sep()?,
             &it("tool_rect")?,
             &it("tool_ellipse")?,
+            &it("tool_line")?,
             &it("tool_arrow")?,
-            &sep()?,
-            &it("tool_text")?,
-            &it("tool_edit_text")?,
+            &it("tool_polygon")?,
+            &it("tool_polyline")?,
+            &it("tool_cloud")?,
         ],
+    )?;
+
+    let fill_sign_menu = submenu(
+        app,
+        label(lang, "menu_fill_sign"),
+        &[&it("tool_check")?, &it("tool_cross")?, &it("tool_dot")?, &sep()?, &it("add_signature")?, &it("add_image")?],
+    )?;
+
+    let measure_menu = submenu(
+        app,
+        label(lang, "menu_measure"),
+        &[&it("tool_measure_distance")?, &it("tool_measure_perimeter")?, &it("tool_measure_area")?],
     )?;
 
     let pages_menu = submenu(
@@ -279,8 +421,9 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         label(lang, "menu_tools"),
         &[
             &annotate_menu,
-            &it("add_image")?,
-            &it("add_signature")?,
+            &draw_menu,
+            &fill_sign_menu,
+            &measure_menu,
             &sep()?,
             &pages_menu,
             &sep()?,
@@ -338,6 +481,25 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .build()
 }
 
+/// Identifiants des commandes du menu (hors fichiers récents et éléments prédéfinis).
+#[cfg(test)]
+const MENU_COMMANDS: &[&str] = &[
+    "about", "preferences", "quit", "new_document", "new_window", "open", "save", "save_as", "save_text",
+    "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
+    "delete_selection", "zoom_in", "zoom_out", "zoom_reset", "fit_width", "fit_page", "go_to_page",
+    "toggle_sidebar", "toggle_properties", "toggle_comments", "presentation", "read_mode", "auto_scroll",
+    "scroll_continuous", "scroll_page", "spread_none", "spread_pairs", "spread_cover", "page_theme_normal",
+    "page_theme_sepia", "page_theme_night", "toggle_grid", "first_page", "prev_page", "next_page", "last_page",
+    "nav_back", "nav_forward", "read_page", "read_document", "read_pause", "read_stop", "tool_select",
+    "tool_hand", "tool_zoom_area", "tool_snapshot", "tool_highlight", "tool_underline", "tool_strikeout",
+    "tool_replace", "tool_caret", "tool_note", "tool_text", "tool_textbox", "tool_callout", "tool_edit_text",
+    "tool_stamp", "tool_ink", "tool_eraser", "tool_rect", "tool_ellipse", "tool_line", "tool_arrow",
+    "tool_polygon", "tool_polyline", "tool_cloud", "tool_check", "tool_cross", "tool_dot",
+    "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "add_image", "add_signature",
+    "merge", "split", "extract", "insert_blank", "rotate_cw", "rotate_ccw", "duplicate_page", "delete_page",
+    "next_tab", "prev_tab", "detach_tab", "shortcuts", "check_updates", "set_default", "recent_clear",
+];
+
 /// Reconstruit le menu (changement de langue ou de la liste des fichiers récents).
 pub fn refresh_menu<R: Runtime>(app: &AppHandle<R>) {
     match build_menu(app) {
@@ -347,5 +509,31 @@ pub fn refresh_menu<R: Runtime>(app: &AppHandle<R>) {
             }
         }
         Err(err) => log::warn!("Impossible de construire le menu : {err}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chaque_commande_a_un_libelle_dans_les_deux_langues() {
+        for id in MENU_COMMANDS {
+            assert_ne!(label("fr", id), "?", "libellé français manquant : {id}");
+            assert_ne!(label("en", id), "?", "libellé anglais manquant : {id}");
+        }
+    }
+
+    #[test]
+    fn aucun_raccourci_natif_ne_bloque_altgr_sous_windows() {
+        if IS_MAC {
+            return;
+        }
+        for id in MENU_COMMANDS {
+            if let Some(acc) = accelerator(id) {
+                let digit = acc.chars().last().is_some_and(|c| c.is_ascii_digit());
+                assert!(!(acc.contains("Alt") && acc.contains("Ctrl") && digit), "{id} : {acc}");
+            }
+        }
     }
 }

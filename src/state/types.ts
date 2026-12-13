@@ -48,11 +48,27 @@ export interface PageModel {
 export type FontFamily = "helvetica" | "times" | "courier";
 export type TextAlign = "left" | "center" | "right";
 
+/** Statut de révision d'un commentaire. */
+export type ReviewStatus = "none" | "accepted" | "rejected" | "cancelled" | "completed";
+
+/** Réponse à un commentaire (fil de discussion). */
+export interface Reply {
+  id: string;
+  author?: string;
+  text: string;
+  createdAt: number;
+}
+
 interface AnnotationBase {
   id: string;
   pageId: string;
   author?: string;
   createdAt?: number;
+  modifiedAt?: number;
+  /** Texte du commentaire associé (fenêtre contextuelle). */
+  comment?: string;
+  replies?: Reply[];
+  status?: ReviewStatus;
 }
 
 export type MarkupType = "highlight" | "underline" | "strikeout";
@@ -64,6 +80,8 @@ export interface MarkupAnnotation extends AnnotationBase {
   opacity: number;
   /** Texte sélectionné, conservé comme commentaire. */
   text?: string;
+  /** « Remplacer le texte » : texte barré, remplacement proposé dans le commentaire. */
+  replace?: boolean;
 }
 
 export interface InkAnnotation extends AnnotationBase {
@@ -83,8 +101,9 @@ export interface ShapeAnnotation extends AnnotationBase {
   opacity: number;
 }
 
+/** Flèche ou ligne simple. */
 export interface ArrowAnnotation extends AnnotationBase {
-  type: "arrow";
+  type: "arrow" | "line";
   from: Point;
   to: Point;
   color: string;
@@ -101,6 +120,11 @@ export interface NoteAnnotation extends AnnotationBase {
 
 export interface TextAnnotation extends AnnotationBase {
   type: "text";
+  /** Bordure (zone de texte, légende) : couleur, ou null sans bordure. */
+  border?: string | null;
+  borderWidth?: number;
+  /** Légende : pointe du trait qui relie la boîte au point commenté. */
+  callout?: Point | null;
   /** Boîte non pivotée ; `rotation` la fait tourner autour de son centre. */
   rect: Rect;
   rotation: Rotation;
@@ -126,6 +150,74 @@ export interface ImageAnnotation extends AnnotationBase {
   opacity: number;
 }
 
+/** Polygone, polyligne ou nuage (polygone aux bords en arcs). */
+export interface PolyAnnotation extends AnnotationBase {
+  type: "polygon" | "polyline" | "cloud";
+  points: Point[];
+  color: string;
+  fill: string | null;
+  width: number;
+  opacity: number;
+}
+
+export type LengthUnit = "pt" | "mm" | "cm" | "m" | "km" | "in" | "ft" | "yd" | "mi";
+
+/** Échelle d'un plan : `page` unités sur la page correspondent à `real` unités réelles. */
+export interface MeasureScale {
+  page: number;
+  pageUnit: LengthUnit;
+  real: number;
+  realUnit: LengthUnit;
+}
+
+export type MeasureKind = "distance" | "perimeter" | "area";
+
+/** Mesure : distance (2 points), périmètre (polyligne) ou aire (polygone). */
+export interface MeasureAnnotation extends AnnotationBase {
+  type: "measure";
+  kind: MeasureKind;
+  points: Point[];
+  color: string;
+  width: number;
+  opacity: number;
+  scale: MeasureScale;
+  /** Rotation du libellé, pour qu'il reste droit à l'écran sur une page pivotée. */
+  labelRotation?: Rotation;
+}
+
+/** Tampon : libellé encadré (Approuvé, Confidentiel…), avec une ligne de détail facultative. */
+export interface StampAnnotation extends AnnotationBase {
+  type: "stamp";
+  rect: Rect;
+  rotation: Rotation;
+  /** Identifiant du modèle (approved, confidential…) ou « custom ». */
+  preset: string;
+  label: string;
+  detail?: string;
+  color: string;
+  opacity: number;
+}
+
+export type MarkShape = "check" | "cross" | "dot";
+
+/** Marque de remplissage de formulaire : coche, croix ou point. */
+export interface MarkAnnotation extends AnnotationBase {
+  type: "mark";
+  shape: MarkShape;
+  rect: Rect;
+  color: string;
+  width: number;
+}
+
+/** Insertion de texte : signe d'insertion (^) à l'endroit indiqué, texte proposé en commentaire. */
+export interface CaretAnnotation extends AnnotationBase {
+  type: "caret";
+  /** Pied du signe d'insertion (ligne de base du texte). */
+  at: Point;
+  size: number;
+  color: string;
+}
+
 export type Annotation =
   | MarkupAnnotation
   | InkAnnotation
@@ -133,7 +225,12 @@ export type Annotation =
   | ArrowAnnotation
   | NoteAnnotation
   | TextAnnotation
-  | ImageAnnotation;
+  | ImageAnnotation
+  | PolyAnnotation
+  | MeasureAnnotation
+  | StampAnnotation
+  | MarkAnnotation
+  | CaretAnnotation;
 
 export type AnnotationType = Annotation["type"];
 
@@ -196,10 +293,25 @@ export interface Tab {
   selectedPages: string[];
   hasForms: boolean;
   hasOutline: boolean;
+  /** Historique de navigation (vue précédente / suivante). */
+  navBack?: NavPosition[];
+  navForward?: NavPosition[];
 }
+
+/** Position de lecture : page (index dans le modèle) et hauteur relative dans la page. */
+export interface NavPosition {
+  page: number;
+  fraction: number;
+}
+
+/** Outils de consultation : utilisables aussi sur un document verrouillé. */
+export const VIEW_TOOLS = ["select", "hand", "zoomArea", "snapshot"] as const;
 
 export type Tool =
   | "select"
+  | "hand"
+  | "zoomArea"
+  | "snapshot"
   | "highlight"
   | "underline"
   | "strikeout"
@@ -208,8 +320,24 @@ export type Tool =
   | "rect"
   | "ellipse"
   | "arrow"
+  | "line"
+  | "polygon"
+  | "polyline"
+  | "cloud"
   | "text"
-  | "editText";
+  | "textbox"
+  | "callout"
+  | "editText"
+  | "stamp"
+  | "check"
+  | "cross"
+  | "dot"
+  | "caret"
+  | "replace"
+  | "eraser"
+  | "measureDistance"
+  | "measurePerimeter"
+  | "measureArea";
 
 export interface ToolStyle {
   color: string;
@@ -220,4 +348,11 @@ export interface ToolStyle {
   size: number;
   bold: boolean;
   italic: boolean;
+  /** Bordure des zones de texte et légendes. */
+  border?: string | null;
+  /** Tampon : modèle choisi et libellé du tampon personnalisé. */
+  stampPreset?: string;
+  stampLabel?: string;
+  /** Mesures : échelle du plan (partagée par les trois outils de mesure). */
+  scale?: MeasureScale;
 }

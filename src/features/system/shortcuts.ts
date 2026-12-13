@@ -47,8 +47,23 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "go_to_page", keys: ["Mod+Alt+G"], group: "view", label: "pages.goTo" },
   { id: "toggle_sidebar", keys: ["Mod+Alt+1"], group: "view", label: "toolbar.sidebar" },
   { id: "toggle_properties", keys: ["Mod+Alt+2"], group: "view", label: "toolbar.properties" },
+  { id: "toggle_comments", keys: ["Mod+Alt+3"], group: "view", label: "toolbar.comments" },
+  { id: "next_page", keys: ["ArrowRight", "Mod+PageDown"], group: "view", label: "toolbar.nextPage" },
+  { id: "prev_page", keys: ["ArrowLeft", "Mod+PageUp"], group: "view", label: "toolbar.prevPage" },
+  { id: "first_page", keys: ["Home"], group: "view", label: "view.firstPage" },
+  { id: "last_page", keys: ["End"], group: "view", label: "view.lastPage" },
+  { id: "nav_back", keys: [pick("Mod+[", "Alt+ArrowLeft")], group: "view", label: "view.navBack", global: true },
+  { id: "nav_forward", keys: [pick("Mod+]", "Alt+ArrowRight")], group: "view", label: "view.navForward", global: true },
+  { id: "read_mode", keys: [pick("Mod+Ctrl+H", "Mod+H")], group: "view", label: "view.readMode", global: true },
+  { id: "auto_scroll", keys: ["Mod+Shift+H"], group: "view", label: "view.autoScroll" },
+  { id: "read_page", keys: ["Mod+Shift+V"], group: "view", label: "speech.readPage" },
+  { id: "read_document", keys: ["Mod+Shift+B"], group: "view", label: "speech.readDocument" },
+  { id: "read_pause", keys: ["Mod+Shift+C"], group: "view", label: "speech.pause" },
+  { id: "read_stop", keys: ["Mod+Shift+E"], group: "view", label: "speech.stop" },
   { id: "presentation", keys: [pick("Mod+Shift+F", "F5")], group: "view", label: "toolbar.presentation", global: true },
   { id: "tool_select", keys: ["V"], group: "tools", label: "tool.select" },
+  { id: "tool_hand", keys: ["G"], group: "tools", label: "tool.hand" },
+  { id: "tool_zoom_area", keys: ["Z"], group: "tools", label: "tool.zoomArea" },
   { id: "tool_highlight", keys: ["H"], group: "tools", label: "tool.highlight" },
   { id: "tool_underline", keys: ["U"], group: "tools", label: "tool.underline" },
   { id: "tool_strikeout", keys: ["K"], group: "tools", label: "tool.strikeout" },
@@ -57,7 +72,12 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "tool_rect", keys: ["R"], group: "tools", label: "tool.rect" },
   { id: "tool_ellipse", keys: ["O"], group: "tools", label: "tool.ellipse" },
   { id: "tool_arrow", keys: ["A"], group: "tools", label: "tool.arrow" },
+  { id: "tool_line", keys: ["L"], group: "tools", label: "tool.line" },
   { id: "tool_text", keys: ["T"], group: "tools", label: "tool.text" },
+  { id: "tool_textbox", keys: ["X"], group: "tools", label: "tool.textbox" },
+  { id: "tool_stamp", keys: ["S"], group: "tools", label: "tool.stamp" },
+  { id: "tool_eraser", keys: ["Shift+E"], group: "tools", label: "tool.eraser" },
+  { id: "tool_measure_distance", keys: ["M"], group: "tools", label: "tool.measureDistance" },
   { id: "tool_edit_text", keys: ["E"], group: "tools", label: "tool.editText" },
   { id: "escape", keys: ["Escape"], group: "tools", label: "shortcuts.escape" },
   { id: "nudge", keys: ["↑ ↓ ← →"], group: "tools", label: "shortcuts.nudge" },
@@ -96,6 +116,7 @@ const CODE_KEYS: Record<string, string[]> = {
   "0": ["Digit0", "Numpad0"],
   "1": ["Digit1", "Numpad1"],
   "2": ["Digit2", "Numpad2"],
+  "3": ["Digit3", "Numpad3"],
   ",": ["Comma"],
 };
 
@@ -121,6 +142,17 @@ function matches(combo: Combo, e: KeyboardEvent): boolean {
   return keyMatches(combo, e);
 }
 
+/** Touches fléchées qui tournent les pages (sauf pour déplacer une sélection ou défiler). */
+const ARROW_PAGING = new Set(["next_page", "prev_page"]);
+
+function arrowPagingAllowed(): boolean {
+  const tab = activeTab();
+  if (!tab || tab.selection.length) return false;
+  const viewer = document.querySelector<HTMLElement>(".viewer");
+  // Page plus large que la fenêtre : les flèches gardent leur rôle de défilement.
+  return !viewer || viewer.scrollWidth <= viewer.clientWidth + 1;
+}
+
 const parsed = SHORTCUTS.flatMap((s) => s.keys.map((k) => ({ shortcut: s, combo: parse(k) }))).filter(
   (x): x is { shortcut: Shortcut; combo: Combo } => x.combo !== null,
 );
@@ -142,9 +174,10 @@ export function formatKeys(spec: string): string {
   const names: Record<string, string> = isMac
     ? { Mod: "⌘", Shift: "⇧", Alt: "⌥", Ctrl: "⌃" }
     : { Mod: "Ctrl", Shift: fr ? "Maj" : "Shift", Alt: "Alt", Ctrl: "Ctrl" };
+  const arrows = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
   const keyNames: Record<string, string> = fr
-    ? { Escape: "Échap", Delete: "Suppr", Backspace: "⌫", Tab: "Tab", Wheel: isMac ? " molette" : "molette" }
-    : { Escape: "Esc", Delete: "Del", Backspace: "⌫", Tab: "Tab", Wheel: isMac ? " wheel" : "wheel" };
+    ? { ...arrows, Escape: "Échap", Delete: "Suppr", Backspace: "⌫", Tab: "Tab", Home: "Début", End: "Fin", PageUp: "Pg préc", PageDown: "Pg suiv", Wheel: isMac ? " molette" : "molette" }
+    : { ...arrows, Escape: "Esc", Delete: "Del", Backspace: "⌫", Tab: "Tab", Home: "Home", End: "End", PageUp: "PgUp", PageDown: "PgDn", Wheel: isMac ? " wheel" : "wheel" };
   const label = [...parts.map((p) => names[p] ?? p), keyNames[key] ?? key];
   return isMac ? label.join("") : label.join("+");
 }
@@ -160,6 +193,7 @@ export function handleKeyDown(e: KeyboardEvent) {
   for (const { shortcut, combo } of parsed) {
     if (!matches(combo, e)) continue;
     if ((typing || dialogOpen) && !shortcut.global) break;
+    if (ARROW_PAGING.has(shortcut.id) && e.key.startsWith("Arrow") && !arrowPagingAllowed()) continue;
     // En présentation, seules la sortie et la navigation (gérée par la présentation) comptent.
     if (app.presentation && shortcut.id !== "escape" && shortcut.id !== "presentation") break;
     if (dialogOpen && !["shortcuts"].includes(shortcut.id)) break;
@@ -195,6 +229,10 @@ function onEscape() {
   const app = useApp.getState();
   if (app.presentation) {
     runCommand("presentation", "ui");
+    return;
+  }
+  if (app.readMode) {
+    useApp.setState({ readMode: false });
     return;
   }
   if (app.editingId) {

@@ -3,7 +3,7 @@
  * insérées et caches (pages, texte, champs de formulaire). Elles restent hors du store Zustand
  * pour ne pas être copiées par l'historique.
  */
-import type { PDFDocumentProxy, PDFPageProxy, TextContent } from "../features/viewer/pdfjs";
+import type { OptionalContentConfig, PDFDocumentProxy, PDFPageProxy, TextContent } from "../features/viewer/pdfjs";
 import type { ImageAsset } from "./types";
 
 export interface Source {
@@ -23,6 +23,8 @@ export interface TabResources {
   widgets: Map<string, Promise<unknown[]>>;
   /** Fichiers déjà écrits dans la session de sauvegarde automatique. */
   persisted: Set<string>;
+  /** Visibilité des calques choisie par l'utilisateur, par document source. */
+  layers: Map<string, Promise<OptionalContentConfig>>;
 }
 
 const registry = new Map<string, TabResources>();
@@ -38,6 +40,7 @@ export function resources(tabId: string): TabResources {
       text: new Map(),
       widgets: new Map(),
       persisted: new Set(),
+      layers: new Map(),
     };
     registry.set(tabId, r);
   }
@@ -64,6 +67,24 @@ export function getPdfPage(tabId: string, sourceKey: string, index: number): Pro
     r.pages.set(cacheKey, page);
   }
   return page;
+}
+
+/** Calques d'un document source (créés à la première demande). */
+export function layerConfig(tabId: string, sourceKey: string): Promise<OptionalContentConfig> | null {
+  const r = resources(tabId);
+  let config = r.layers.get(sourceKey);
+  if (!config) {
+    const source = r.sources.get(sourceKey);
+    if (!source) return null;
+    config = source.pdf.getOptionalContentConfig();
+    r.layers.set(sourceKey, config);
+  }
+  return config;
+}
+
+/** Calques modifiés par l'utilisateur (sinon : visibilité par défaut du document). */
+export function customLayerConfig(tabId: string, sourceKey: string): Promise<OptionalContentConfig> | undefined {
+  return registry.get(tabId)?.layers.get(sourceKey);
 }
 
 export function getTextContent(tabId: string, sourceKey: string, index: number): Promise<TextContent> {

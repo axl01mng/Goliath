@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "write_pdf_in_folder",
     "backup_file",
     "take_launch_files",
+    "export_file",
     // Sauvegarde automatique
     "autosave_write",
     "autosave_read",
@@ -36,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "updater_configured",
     "open_default_apps_settings",
     "app_paths",
+    "open_url",
 ];
 
 fn main() {

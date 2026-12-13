@@ -275,4 +275,28 @@ export const backend = {
     if (!isTauri()) return null;
     return call("app_paths");
   },
+  /** Ouvre un lien web ou de messagerie dans l'application du système. */
+  async openUrl(url: string): Promise<void> {
+    if (!isTauri()) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    await call("open_url", { url });
+  },
+  /**
+   * Enregistre des données (texte, pièce jointe, image) dans un fichier choisi par
+   * l'utilisateur. Renvoie le chemin écrit, ou null si l'utilisateur annule.
+   */
+  async exportFile(name: string, bytes: Uint8Array, mime = "application/octet-stream"): Promise<string | null> {
+    if (!isTauri()) {
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return name;
+    }
+    return callBinary("export_file", bytes, { "x-goliath-name": name });
+  },
 };

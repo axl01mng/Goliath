@@ -2,12 +2,32 @@
  * Géométrie des annotations (fonctions pures) : boîtes englobantes, déplacement,
  * redimensionnement, test de clic. Tout est exprimé dans l'espace de base de la page.
  */
-import { inflate, rectContains, unionRects } from "../../lib/geometry";
+import { inflate, rectContains, simplifyPath, unionRects } from "../../lib/geometry";
 import type { Annotation, Point, Rect } from "../../state/types";
 import { rotatedBounds } from "../export/coords";
+import { labelAnchor } from "./measure";
+import { caretBounds, calloutLine } from "./shapes";
 
 export const NOTE_SIZE = 20;
 export const MIN_BOX = 6;
+
+/** Rayon des arcs d'un nuage. */
+export const cloudRadius = (width: number) => Math.max(5, width * 3);
+
+/** Demi-dimensions de la zone réservée au libellé d'une mesure. */
+const MEASURE_LABEL = { w: 44, h: 9 };
+
+function pointsRect(points: Point[]): Rect {
+  return unionRects(points.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))) ?? { x: 0, y: 0, w: 0, h: 0 };
+}
+
+function measureLabelRect(a: Extract<Annotation, { type: "measure" }>): Rect {
+  const c = labelAnchor(a);
+  const sideways = (a.labelRotation ?? 0) % 180 !== 0;
+  const hw = sideways ? MEASURE_LABEL.h : MEASURE_LABEL.w;
+  const hh = sideways ? MEASURE_LABEL.w : MEASURE_LABEL.h;
+  return { x: c.x - hw, y: c.y - hh, w: 2 * hw, h: 2 * hh };
+}
 
 /** Boîte englobante visuelle (épaisseur du trait comprise). */
 export function annotationBounds(a: Annotation): Rect {
@@ -16,39 +36,64 @@ export function annotationBounds(a: Annotation): Rect {
     case "underline":
     case "strikeout":
       return unionRects(a.rects) ?? { x: 0, y: 0, w: 0, h: 0 };
-    case "ink": {
-      const pts = a.paths.flat();
-      const r = unionRects(pts.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))) ?? { x: 0, y: 0, w: 0, h: 0 };
-      return inflate(r, a.width / 2);
-    }
+    case "ink":
+      return inflate(pointsRect(a.paths.flat()), a.width / 2);
     case "rect":
     case "ellipse":
       return inflate(a.rect, a.width / 2);
-    case "arrow": {
-      const r = {
-        x: Math.min(a.from.x, a.to.x),
-        y: Math.min(a.from.y, a.to.y),
-        w: Math.abs(a.to.x - a.from.x),
-        h: Math.abs(a.to.y - a.from.y),
-      };
-      return inflate(r, Math.max(8, a.width * 4.5));
+    case "arrow":
+    case "line": {
+      const r = pointsRect([a.from, a.to]);
+      return inflate(r, a.type === "arrow" ? Math.max(8, a.width * 4.5) : Math.max(2, a.width / 2 + 1));
     }
+    case "polygon":
+    case "polyline":
+      return inflate(pointsRect(a.points), a.width / 2 + 1);
+    case "cloud":
+      return inflate(pointsRect(a.points), cloudRadius(a.width) * 1.2 + a.width);
+    case "measure":
+      return unionRects([inflate(pointsRect(a.points), Math.max(6, a.width * 3)), measureLabelRect(a)])!;
     case "note":
       return { x: a.at.x, y: a.at.y, w: NOTE_SIZE, h: NOTE_SIZE };
-    case "text":
+    case "caret":
+      return inflate(caretBounds(a.at, a.size), 1);
+    case "mark":
+      return inflate(a.rect, a.width);
+    case "stamp":
+      return rotatedBounds(a.rect, a.rotation);
+    case "text": {
+      const box = rotatedBounds(a.rect, a.rotation);
+      return a.callout ? unionRects([box, inflate({ ...a.callout, w: 0, h: 0 }, 6)])! : box;
+    }
     case "image":
       return rotatedBounds(a.rect, a.rotation);
   }
 }
 
 /** Distance d'un point à un segment. */
-function distToSegment(p: Point, a: Point, b: Point): number {
+export function distToSegment(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;
   let t = len2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** Vrai si le point est à l'intérieur du polygone (règle pair-impair). */
+export function pointInPolygon(p: Point, points: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i];
+    const b = points[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function nearPath(p: Point, points: Point[], closed: boolean, tolerance: number): boolean {
+  for (let i = 1; i < points.length; i++) if (distToSegment(p, points[i - 1], points[i]) <= tolerance) return true;
+  return closed && points.length > 2 && distToSegment(p, points[points.length - 1], points[0]) <= tolerance;
 }
 
 /** Vrai si le point touche l'annotation (tolérance en points). */
@@ -65,11 +110,31 @@ export function hitTest(a: Annotation, p: Point, tolerance = 4): boolean {
           : path.some((pt, i) => i > 0 && distToSegment(p, path[i - 1], pt) <= a.width / 2 + tolerance),
       );
     case "arrow":
+    case "line":
       return distToSegment(p, a.from, a.to) <= a.width / 2 + tolerance;
     case "rect":
     case "ellipse":
       if (a.fill) return rectContains(a.rect, p, tolerance);
       return rectContains(a.rect, p, tolerance + a.width / 2) && !rectContains(inflate(a.rect, -(tolerance + a.width / 2)), p);
+    case "polygon":
+    case "cloud": {
+      const extra = a.type === "cloud" ? cloudRadius(a.width) : 0;
+      if (a.fill && pointInPolygon(p, a.points)) return true;
+      return nearPath(p, a.points, true, a.width / 2 + tolerance + extra);
+    }
+    case "polyline":
+      return nearPath(p, a.points, false, a.width / 2 + tolerance);
+    case "measure":
+      return (
+        nearPath(p, a.points, a.kind === "area", a.width / 2 + tolerance + 2) ||
+        rectContains(measureLabelRect(a), p, 0) ||
+        (a.kind === "area" && pointInPolygon(p, a.points))
+      );
+    case "text": {
+      if (rectContains(rotatedBounds(a.rect, a.rotation), p, tolerance / 2)) return true;
+      const line = a.callout ? calloutLine(a.callout, rotatedBounds(a.rect, a.rotation)) : null;
+      return !!line && distToSegment(p, line[0], line[1]) <= tolerance + 1;
+    }
     default:
       return rectContains(annotationBounds(a), p, tolerance / 2);
   }
@@ -87,20 +152,66 @@ export function translateAnnotation<T extends Annotation>(a: T, dx: number, dy: 
     case "ink":
       return { ...a, paths: a.paths.map((path) => path.map((p) => movePoint(p, dx, dy))) };
     case "arrow":
+    case "line":
       return { ...a, from: movePoint(a.from, dx, dy), to: movePoint(a.to, dx, dy) };
+    case "polygon":
+    case "polyline":
+    case "cloud":
+    case "measure":
+      return { ...a, points: a.points.map((p) => movePoint(p, dx, dy)) };
     case "note":
+    case "caret":
       return { ...a, at: movePoint(a.at, dx, dy) };
+    case "text":
+      return { ...a, rect: moveRect(a.rect, dx, dy), ...(a.callout ? { callout: movePoint(a.callout, dx, dy) } : null) };
     case "rect":
     case "ellipse":
-    case "text":
     case "image":
+    case "stamp":
+    case "mark":
       return { ...a, rect: moveRect(a.rect, dx, dy) };
   }
 }
 
 /** Les annotations dont on peut modifier la taille avec des poignées. */
 export function isResizable(a: Annotation): boolean {
-  return a.type === "rect" || a.type === "ellipse" || a.type === "text" || a.type === "image" || a.type === "ink";
+  return ["rect", "ellipse", "text", "image", "ink", "stamp", "mark", "polygon", "polyline", "cloud"].includes(a.type);
+}
+
+/** Sommets déplaçables individuellement (poignées rondes). */
+export function vertexPoints(a: Annotation): Point[] | null {
+  switch (a.type) {
+    case "arrow":
+    case "line":
+      return [a.from, a.to];
+    case "polygon":
+    case "polyline":
+    case "cloud":
+    case "measure":
+      return a.points;
+    case "text":
+      return a.callout ? [a.callout] : null;
+    default:
+      return null;
+  }
+}
+
+/** Déplace le sommet `index` d'une annotation. */
+export function moveVertex<T extends Annotation>(a: T, index: number, p: Point): T {
+  switch (a.type) {
+    case "arrow":
+    case "line":
+      return index === 0 ? { ...a, from: p } : { ...a, to: p };
+    case "polygon":
+    case "polyline":
+    case "cloud":
+    case "measure":
+      return { ...a, points: a.points.map((q, i) => (i === index ? p : q)) };
+    case "text":
+      return a.callout ? { ...a, callout: p } : a;
+    default:
+      return a;
+  }
 }
 
 export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -170,10 +281,16 @@ export function scaleToRect<T extends Annotation>(a: T, from: Rect, to: Rect): T
   switch (a.type) {
     case "ink":
       return { ...a, paths: a.paths.map((path) => path.map(map)) };
+    case "polygon":
+    case "polyline":
+    case "cloud":
+      return { ...a, points: a.points.map(map) };
     case "rect":
     case "ellipse":
     case "text":
     case "image":
+    case "stamp":
+    case "mark":
       return { ...a, rect: to };
     default:
       return a;
@@ -187,12 +304,82 @@ export function editableRect(a: Annotation): Rect | null {
     case "ellipse":
     case "text":
     case "image":
+    case "stamp":
+    case "mark":
       return a.rect;
-    case "ink": {
-      const pts = a.paths.flat();
-      return unionRects(pts.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 })));
-    }
+    case "ink":
+      return pointsRect(a.paths.flat());
+    case "polygon":
+    case "polyline":
+    case "cloud":
+      return pointsRect(a.points);
     default:
       return null;
   }
+}
+
+/** Aligne `to` sur la direction multiple de 45° la plus proche autour de `from` (touche Maj). */
+export function snapAngle(from: Point, to: Point): Point {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy);
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+  return { x: from.x + len * Math.cos(angle), y: from.y + len * Math.sin(angle) };
+}
+
+/** Rééchantillonne un tracé pour qu'aucun segment ne dépasse `step`. */
+export function resamplePath(path: Point[], step: number): Point[] {
+  if (path.length < 2 || !(step > 0)) return path;
+  const out: Point[] = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+    for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  return out;
+}
+
+/**
+ * Gomme : retire des tracés à main levée ce qui passe à moins de `radius` du trajet [from, to]
+ * de la gomme ; un tracé coupé en deux donne deux tracés. Renvoie le même tableau si rien
+ * n'est touché.
+ */
+export function erasePaths(paths: Point[][], from: Point, to: Point, radius: number): Point[][] {
+  const zone = inflate(unionRects([{ ...from, w: 0, h: 0 }, { ...to, w: 0, h: 0 }])!, radius);
+  const near = (p: Point) => distToSegment(p, from, to) <= radius;
+  let touched = false;
+  const out: Point[][] = [];
+  for (const path of paths) {
+    const bounds = pointsRect(path);
+    const apart =
+      bounds.x > zone.x + zone.w || bounds.x + bounds.w < zone.x || bounds.y > zone.y + zone.h || bounds.y + bounds.h < zone.y;
+    if (apart) {
+      out.push(path);
+      continue;
+    }
+    if (path.length === 1) {
+      if (near(path[0])) touched = true;
+      else out.push(path);
+      continue;
+    }
+    const dense = resamplePath(path, radius / 2);
+    if (!dense.some(near)) {
+      out.push(path);
+      continue;
+    }
+    touched = true;
+    let run: Point[] = [];
+    const flush = () => {
+      if (run.length >= 2) out.push(simplifyPath(run, 0.35));
+      run = [];
+    };
+    for (const p of dense) {
+      if (near(p)) flush();
+      else run.push(p);
+    }
+    flush();
+  }
+  return touched ? out : paths;
 }
