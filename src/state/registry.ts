@@ -4,7 +4,9 @@
  * pour ne pas être copiées par l'historique.
  */
 import type { OptionalContentConfig, PDFDocumentProxy, PDFPageProxy, TextContent } from "../features/viewer/pdfjs";
-import type { ImageAsset } from "./types";
+import type { PdfSecurity } from "../features/security/security";
+import { OCR_FONT, OCR_STYLE, ocrTextItems } from "../features/ocr/layout";
+import type { ImageAsset, OcrText, PageModel } from "./types";
 
 export interface Source {
   key: string;
@@ -12,6 +14,8 @@ export interface Source {
   bytes: Uint8Array;
   pdf: PDFDocumentProxy;
 }
+
+export type FileFields = Map<string, { id: string; type: string; page: number }[]>;
 
 export interface TabResources {
   sources: Map<string, Source>;
@@ -21,8 +25,19 @@ export interface TabResources {
   pages: Map<string, Promise<PDFPageProxy>>;
   text: Map<string, Promise<TextContent>>;
   widgets: Map<string, Promise<unknown[]>>;
+  /** Champs de formulaire du fichier, par nom (voir features/forms/forms.ts). */
+  formFields?: { names: FileFields; ready: Promise<FileFields> };
+  /** Champs du fichier masqués dans le rendu de PDF.js. */
+  hiddenFields?: Set<string>;
   /** Fichiers déjà écrits dans la session de sauvegarde automatique. */
   persisted: Set<string>;
+  /**
+   * Protection la plus récente du document : tant qu'elle est connue, la sauvegarde automatique
+   * est chiffrée avec sa clé.
+   */
+  vault?: PdfSecurity;
+  /** Clé avec laquelle les fichiers de la session ont été écrits. */
+  persistedKey?: Uint8Array;
   /** Visibilité des calques choisie par l'utilisateur, par document source. */
   layers: Map<string, Promise<OptionalContentConfig>>;
 }
@@ -95,6 +110,26 @@ export function getTextContent(tabId: string, sourceKey: string, index: number):
     text = getPdfPage(tabId, sourceKey, index).then((p) => p.getTextContent({ includeMarkedContent: false }));
     text.catch(() => r.text.delete(cacheKey));
     r.text.set(cacheKey, text);
+  }
+  return text;
+}
+
+const recognized = new WeakMap<OcrText, Promise<TextContent>>();
+
+/** Texte d'une page du modèle : celui du fichier, suivi du texte reconnu par Goliath. */
+export function getPageText(tabId: string, page: PageModel): Promise<TextContent> {
+  const native = page.source ? getTextContent(tabId, page.source, page.index) : Promise.resolve<TextContent>({ items: [], styles: {}, lang: null });
+  const { ocr } = page;
+  if (!ocr) return native;
+  let text = recognized.get(ocr);
+  if (!text) {
+    text = native.then((content) => ({
+      ...content,
+      items: [...content.items, ...ocrTextItems(ocr, page)],
+      styles: { ...content.styles, [OCR_FONT]: OCR_STYLE },
+    }));
+    text.catch(() => recognized.delete(ocr));
+    recognized.set(ocr, text);
   }
   return text;
 }

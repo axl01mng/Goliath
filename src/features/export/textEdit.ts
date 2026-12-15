@@ -53,7 +53,7 @@ interface TextState {
  * dictionnaire, qui peut être partagé avec d'autres pages : ils sont ajoutés à une copie (voir
  * `rebuiltResources`), d'où l'ancien formulaire est retiré s'il n'est plus appelé.
  */
-interface Scope {
+export interface Scope {
   resources: PDFDict | undefined;
   /** Copies modifiées de formulaires, par nouveau nom. */
   added: Map<string, PDFRef>;
@@ -63,14 +63,14 @@ interface Scope {
   kept: Set<string>;
 }
 
-const newScope = (resources: PDFDict | undefined): Scope => ({ resources, added: new Map(), replaced: new Set(), kept: new Set() });
+export const newScope = (resources: PDFDict | undefined): Scope => ({ resources, added: new Map(), replaced: new Set(), kept: new Set() });
 
 /**
  * Copie des ressources avec les formulaires modifiés, sans les formulaires d'origine qui ne sont
  * plus appelés : non référencés, ceux-ci (et le texte retiré qu'ils contiennent) disparaissent du
  * fichier à l'enregistrement. `null` si rien n'a été remplacé.
  */
-function rebuiltResources(context: PDFContext, scope: Scope): PDFDict | null {
+export function rebuiltResources(context: PDFContext, scope: Scope): PDFDict | null {
   const xobjects = scope.resources?.lookup(PDFName.of("XObject"));
   if (!scope.resources || !(xobjects instanceof PDFDict) || scope.added.size === 0) return null;
   const resources = scope.resources.clone(context);
@@ -81,7 +81,7 @@ function rebuiltResources(context: PDFContext, scope: Scope): PDFDict | null {
   return resources;
 }
 
-const MAX_DEPTH = 6;
+export const MAX_DEPTH = 6;
 
 const initialState = (): TextState => ({ ctm: IDENTITY, tc: 0, tw: 0, th: 1, tl: 0, font: null, tfs: 0, tr: 0, ts: 0 });
 
@@ -105,7 +105,7 @@ class Remover {
     private context: PDFContext,
     private regions: Point[][],
     /** Appelé pour chaque glyphe affiché (lecture du texte d'une page). */
-    private observer?: (glyph: GlyphRecord & { text: string; visible: boolean }) => void,
+    private observer?: (glyph: PageGlyph) => void,
   ) {
     this.result = { regions: regions.map(() => ({ glyphs: [], hidden: 0, blocked: false })), used: new Map() };
   }
@@ -189,6 +189,7 @@ class Remover {
               dir: { x: m[0] / len, y: m[1] / len },
               text: font.unicode(code) ?? "\ufffd",
               visible,
+              end: applyMatrix(m, { x: w0 * gs.tfs * gs.th, y: gs.ts }),
             });
           }
           const midY = ((font.ascent + font.descent) / 2) * gs.tfs + gs.ts;
@@ -461,6 +462,8 @@ export function removeTextInRegions(page: PDFPage, regions: Point[][]): PageText
 export interface PageGlyph extends GlyphRecord {
   text: string;
   visible: boolean;
+  /** Fin du glyphe sur la ligne de base, sans l'espacement ajouté entre les caractères. */
+  end: Point;
 }
 
 /** Glyphes affichés par une page, dans l'ordre du flux (texte et position). */

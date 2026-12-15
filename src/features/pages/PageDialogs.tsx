@@ -10,7 +10,8 @@ import type { Annotation, DocModel, PageModel } from "../../state/types";
 import { Button, cx, Dialog, IconButton } from "../../components/ui";
 import { exportDocument, splitDocument } from "../export/client";
 import { backend } from "../system/backend";
-import { createTab, errorFor, importEdits, loadSource, newDocument, type LoadedSource } from "../system/documents";
+import { loadWithPassword } from "../security/prompt";
+import { createTab, errorFor, importEdits, newDocument, type LoadedSource } from "../system/documents";
 import { exportInputFor } from "../system/save";
 import {
   clampPageCount,
@@ -44,7 +45,7 @@ export function MergeDialog() {
   const t = useT();
   const close = useApp((s) => s.closeDialog);
   const tab = activeTab();
-  const canAppend = !!tab && tab.status === "ready" && !tab.encrypted;
+  const canAppend = !!tab && tab.status === "ready" && !tab.locked;
   const [items, setItems] = useState<MergeItem[]>([]);
   const [target, setTarget] = useState<"append" | "new">(canAppend ? "append" : "new");
   const [busy, setBusy] = useState(false);
@@ -68,9 +69,8 @@ export function MergeDialog() {
       const item: MergeItem = { id: uid("m"), path, name: basename(path), loaded: null, error: null };
       setItems((list) => [...list, item]);
       try {
-        const loaded = await loadSource(await backend.readPdf(path, false));
-        const error = loaded.encrypted ? t("save.encrypted") : null;
-        setItems((list) => list.map((x) => (x.id === item.id ? { ...x, loaded, error } : x)));
+        const loaded = await loadWithPassword(await backend.readPdf(path, false), item.name, true);
+        setItems((list) => list.map((x) => (x.id === item.id ? { ...x, loaded } : x)));
       } catch (err) {
         setItems((list) => list.map((x) => (x.id === item.id ? { ...x, error: errorFor(err, item.name).message } : x)));
       }
@@ -101,6 +101,8 @@ export function MergeDialog() {
         const key = `src-${uid()}`;
         res.sources.set(key, { key, name: item.name, bytes: item.loaded!.bytes, pdf: item.loaded!.pdf });
         used.current.add(item.id);
+        // Pages d'un document protégé : la sauvegarde automatique doit être chiffrée elle aussi.
+        if (item.loaded!.security) res.vault ??= item.loaded!.security;
         const itemPages = pagesFromSource(key, item.loaded!.pages);
         pages.push(...itemPages);
         if (item.loaded!.edits) annotations.push(...importEdits(tabId, item.loaded!.edits, itemPages));
@@ -114,6 +116,12 @@ export function MergeDialog() {
       }
       close();
       toast("success", t("merge.done", { n: pages.length }));
+      if (valid.some((item) => item.loaded!.security) && !into?.model.security) {
+        toast("info", t("security.mergedPlain"), {
+          timeout: 12000,
+          action: { label: t("security.protectShort"), run: () => useApp.getState().openDialog({ type: "protect" }) },
+        });
+      }
     } catch (err) {
       toast("error", t("error.generic", { message: message(err) }));
     } finally {

@@ -11,6 +11,9 @@ import { usePrefs, type SidebarPanelPref } from "../../state/prefs";
 import { useApp } from "../../state/store";
 import type { PageModel, Tab } from "../../state/types";
 import { cx, IconButton } from "../../components/ui";
+import { baseToDisplayMatrix } from "../../lib/geometry";
+import { fieldsOf } from "../forms/fields";
+import { fieldRenderMode } from "../forms/forms";
 import { duplicate, insertBlank, removePages, rotate } from "../system/commands";
 import { resolveDestination } from "../viewer/destinations";
 import { openExternalLink } from "../viewer/links";
@@ -42,6 +45,10 @@ function pump() {
 const Thumbnail = memo(function Thumbnail({ tabId, page, width, height }: { tabId: string; page: PageModel; width: number; height: number }) {
   const holder = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  const model = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.model);
+  const taken = model?.takenFields;
+  // Les champs modifiés ou créés ici ne sont plus dessinés par PDF.js : leur cadre est ajouté par-dessus.
+  const fields = useMemo(() => (model ? fieldsOf(model).filter((f) => f.pageId === page.id) : []), [model, page.id]);
 
   useEffect(() => {
     const el = holder.current;
@@ -67,7 +74,7 @@ const Thumbnail = memo(function Thumbnail({ tabId, page, width, height }: { tabI
         canvas.height = Math.max(1, Math.floor(viewport.height));
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
-        task = pdfPage.render({ canvas, viewport });
+        task = pdfPage.render({ canvas, viewport, annotationMode: fieldRenderMode(tabId, page.source!, taken) });
         await task.promise;
         if (cancelled || !holder.current) return;
         holder.current.replaceChildren(canvas);
@@ -79,9 +86,33 @@ const Thumbnail = memo(function Thumbnail({ tabId, page, width, height }: { tabI
       cancelled = true;
       task?.cancel();
     };
-  }, [visible, tabId, page.kind, page.source, page.index, page.rotation, width, height]);
+  }, [visible, tabId, page.kind, page.source, page.index, page.rotation, width, height, taken]);
 
-  return <div ref={holder} className="bg-white" style={{ width, height }} aria-hidden="true" />;
+  return (
+    <div className="relative bg-white" style={{ width, height }} aria-hidden="true">
+      <div ref={holder} />
+      {fields.length > 0 && (
+        <svg className="absolute inset-0" width={width} height={height}>
+          <g transform={`matrix(${baseToDisplayMatrix(page.width, page.height, page.rotation, width / displaySize(page).w).join(" ")})`}>
+            {fields.map(({ id, rect: r, rotation, kind, border, background }) => (
+              <rect
+                key={id}
+                x={r.x}
+                y={r.y}
+                width={r.w}
+                height={r.h}
+                rx={kind === "radio" ? Math.min(r.w, r.h) / 2 : 0}
+                fill={background ?? "none"}
+                stroke={border ?? "#9ca3af"}
+                strokeWidth={1.5}
+                transform={rotation ? `rotate(${rotation} ${r.x + r.w / 2} ${r.y + r.h / 2})` : undefined}
+              />
+            ))}
+          </g>
+        </svg>
+      )}
+    </div>
+  );
 });
 
 function ThumbnailList({ tab }: { tab: Tab }) {
@@ -94,7 +125,7 @@ function ThumbnailList({ tab }: { tab: Tab }) {
   const anchor = useRef<number>(tab.view.page);
   const [drop, setDrop] = useState<number | null>(null);
   const drag = useRef<{ ids: string[]; x: number; y: number; active: boolean } | null>(null);
-  const locked = tab.encrypted;
+  const locked = tab.locked;
 
   // La page courante reste visible dans la liste.
   useEffect(() => {
@@ -332,7 +363,7 @@ function OutlineItem({ node, depth, onNavigate }: { node: OutlineNode; depth: nu
 export function PageSidebar({ tab }: { tab: Tab }) {
   const t = useT();
   const view = usePrefs((s) => s.sidebarPanel);
-  const locked = tab.encrypted;
+  const locked = tab.locked;
   const count = tab.selectedPages.length;
   const tabs: { id: SidebarPanelPref; label: string; icon: React.ReactNode }[] = [
     { id: "thumbs", label: t("sidebar.thumbnails"), icon: <LayoutGrid size={15} /> },

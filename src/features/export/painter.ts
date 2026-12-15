@@ -45,7 +45,7 @@ import {
   stroke,
   TextRenderingMode,
 } from "pdf-lib";
-import { hexToRgb01 } from "../../lib/color";
+import { hexToRgb01, luminance } from "../../lib/color";
 import { arrowHead, baseToDisplay, displayRectToBase, rectFromPoints, rotatedSize } from "../../lib/geometry";
 import type {
   Annotation,
@@ -54,6 +54,7 @@ import type {
   MeasureAnnotation,
   NoteAnnotation,
   Point,
+  Rect,
   Rotation,
   StampAnnotation,
   TextAnnotation,
@@ -692,9 +693,49 @@ async function flatNoteOps(
   return [...ops, pushGraphicsState(), ...(await textOps(box, res, sink)), popGraphicsState()];
 }
 
+/** Largeur d'un texte en Helvetica, estimée par excès (en tailles de police). */
+const widthBound = (text: string) =>
+  [...text].reduce((w, ch) => w + (/[MWmw@%—…Œœ]/.test(ch) ? 1 : ch !== ch.toLowerCase() ? 0.78 : 0.56), 0);
+
+/** Libellés des caches d'un caviardage : un texte centré par zone, à la plus grande taille qui tient. */
+export function redactLabels(rects: Rect[], text: string | undefined, color: string, pageRotation: Rotation): TextAnnotation[] {
+  const label = text?.trim();
+  if (!label) return [];
+  const rotation = ((360 - pageRotation) % 360) as Rotation;
+  const sideways = rotation % 180 !== 0;
+  return rects.flatMap((rect) => {
+    const w = sideways ? rect.h : rect.w;
+    const h = sideways ? rect.w : rect.h;
+    // Trop petite pour être lue, l'inscription est omise.
+    const size = Math.min(14, h * 0.68, (w - 5) / widthBound(label));
+    if (size < 4) return [];
+    const boxH = size * 1.25;
+    return [
+      {
+        id: "label",
+        pageId: "",
+        type: "text" as const,
+        rect: { x: rect.x + rect.w / 2 - w / 2, y: rect.y + rect.h / 2 - boxH / 2 - 2, w, h: boxH + 4 },
+        rotation,
+        text: label,
+        font: "helvetica" as const,
+        size,
+        color: luminance(color) > 0.4 ? "#000000" : "#ffffff",
+        bold: false,
+        italic: false,
+        align: "center" as const,
+        background: null,
+        cover: false,
+      },
+    ];
+  });
+}
+
 export interface PaintOptions {
   /** Vrai pour l'aplatissement (les notes affichent alors leur texte). */
   flatten: boolean;
+  /** Dessine les marques de caviardage comme des caches opaques (impression). */
+  redactCover?: boolean;
   /** Langue des libellés calculés (mesures). */
   lang?: "fr" | "en";
   /** Taille de base de la page et rotation ajoutée par l'utilisateur. */
@@ -817,8 +858,26 @@ export async function paintAnnotation(
       else body.push(setLineWidth(markStrokeWidth(a.rect, a.width)), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), ...pathOps(segs), stroke());
       break;
     }
+    case "redact":
+      if (options.redactCover) {
+        body.push(setFillingRgbColor(...rgb(a.color)));
+        for (const r of a.rects) body.push(rectangle(r.x, r.y, r.w, r.h));
+        body.push(fill());
+        for (const text of redactLabels(a.rects, a.label, a.color, options.page?.rotation ?? 0)) {
+          body.push(pushGraphicsState(), ...(await textOps(text, res, sink)), popGraphicsState());
+        }
+      } else {
+        // Marque non appliquée : un contour, pour que personne ne la prenne pour un vrai cache.
+        body.push(setStrokingRgbColor(0.863, 0.149, 0.149), setLineWidth(1));
+        for (const r of a.rects) body.push(rectangle(r.x, r.y, r.w, r.h));
+        body.push(stroke());
+      }
+      break;
     case "caret":
       body.push(setFillingRgbColor(...rgb(a.color)), ...pathOps(caretPath(a.at, a.size)), fill());
+      break;
+    case "field":
+      // Les champs ne sont pas dessinés : ils deviennent de vrais champs (formFields.ts).
       break;
     case "note":
       body.push(...(options.flatten ? await flatNoteOps(a, res, sink, options.page) : noteIconOps(a)));

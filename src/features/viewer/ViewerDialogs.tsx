@@ -10,7 +10,9 @@ import { usePrefs } from "../../state/prefs";
 import { resources } from "../../state/registry";
 import { useActiveTab, useApp } from "../../state/store";
 import { Button, Dialog } from "../../components/ui";
+import { allows, cipherName, isUnrestricted, type Permission } from "../security/security";
 import { backend } from "../system/backend";
+import { runCommand } from "../system/commands";
 import { displaySize } from "../pages/pageOps";
 import { launchUrl, linkHost } from "./links";
 import { PDFDateString, PermissionFlag } from "./pdfjs";
@@ -175,8 +177,11 @@ export function DocPropertiesDialog() {
   const info = details?.info ?? {};
   const yes = t("docProps.yes");
   const no = t("docProps.no");
-  const can = (flag: number) => !details?.permissions || details.permissions.includes(flag);
-  const security = tab.encrypted || details?.permissions ? t("docProps.security.protected") : t("docProps.security.none");
+  // Protection appliquée au prochain enregistrement, ou protection inconnue lue par PDF.js.
+  const { security } = tab.model;
+  const unsupported = tab.locked && tab.restrictions === null;
+  const granted = (flag: number, permission: Permission) =>
+    (security ? allows(security.p, permission) : !details?.permissions || details.permissions.includes(flag)) ? t("docProps.allowed") : t("docProps.denied");
 
   return (
     <Dialog title={t("docProps.title")} onClose={close} width="w-[580px]" footer={<Button variant="primary" autoFocus onClick={close}>{t("about.close")}</Button>}>
@@ -220,18 +225,28 @@ export function DocPropertiesDialog() {
           <section>
             <h3 className="mb-2 text-[12px] font-semibold tracking-wide text-[var(--text-muted)] uppercase">{t("docProps.security")}</h3>
             <dl className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-1.5">
-              <Field label={t("docProps.security.method")}>{security}</Field>
-              {(tab.encrypted || details.permissions) && (
+              <Field label={t("docProps.security.method")}>
+                {security ? `${t("docProps.security.protected")} (${cipherName(security)})` : t(unsupported ? "docProps.security.protected" : "docProps.security.none")}
+              </Field>
+              {(security || unsupported) && (
                 <>
-                  <Field label={t("docProps.perm.print")}>{can(PermissionFlag.PRINT) ? t("docProps.allowed") : t("docProps.denied")}</Field>
-                  <Field label={t("docProps.perm.copy")}>{can(PermissionFlag.COPY) ? t("docProps.allowed") : t("docProps.denied")}</Field>
-                  <Field label={t("docProps.perm.modify")}>{can(PermissionFlag.MODIFY_CONTENTS) ? t("docProps.allowed") : t("docProps.denied")}</Field>
-                  <Field label={t("docProps.perm.annotate")}>{can(PermissionFlag.MODIFY_ANNOTATIONS) ? t("docProps.allowed") : t("docProps.denied")}</Field>
-                  <Field label={t("docProps.perm.fill")}>{can(PermissionFlag.FILL_INTERACTIVE_FORMS) ? t("docProps.allowed") : t("docProps.denied")}</Field>
+                  <Field label={t("docProps.perm.print")}>{granted(PermissionFlag.PRINT, "print")}</Field>
+                  <Field label={t("docProps.perm.copy")}>{granted(PermissionFlag.COPY, "copy")}</Field>
+                  <Field label={t("docProps.perm.modify")}>{granted(PermissionFlag.MODIFY_CONTENTS, "modify")}</Field>
+                  <Field label={t("docProps.perm.annotate")}>{granted(PermissionFlag.MODIFY_ANNOTATIONS, "annotate")}</Field>
+                  <Field label={t("docProps.perm.fill")}>{granted(PermissionFlag.FILL_INTERACTIVE_FORMS, "fill")}</Field>
                 </>
               )}
             </dl>
-            {tab.encrypted && <p className="mt-2 text-[12px] text-[var(--text-muted)]">{t("docProps.encryptedNote")}</p>}
+            {security && tab.restrictions === null && !isUnrestricted(security.p) && (
+              <p className="mt-2 text-[12px] text-[var(--text-muted)]">{t("docProps.ownerNote")}</p>
+            )}
+            {unsupported && <p className="mt-2 text-[12px] text-[var(--text-muted)]">{t("docProps.encryptedNote")}</p>}
+            {!unsupported && (
+              <Button className="mt-3" onClick={() => runCommand("protect")}>
+                {t(tab.restrictions !== null ? "security.unlock" : security ? "security.change" : "security.protect")}
+              </Button>
+            )}
           </section>
         </div>
       )}

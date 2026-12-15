@@ -18,7 +18,7 @@ import { goToPage } from "../viewer/viewerEvents";
 
 /** Annotations qui figurent dans la liste (le contenu ajouté au document n'y est pas). */
 export function isComment(a: Annotation): boolean {
-  if (a.type === "image" || a.type === "mark") return false;
+  if (a.type === "image" || a.type === "mark" || a.type === "redact" || a.type === "field") return false;
   if (a.type === "text" && a.cover) return false;
   return true;
 }
@@ -188,7 +188,7 @@ export function CommentsPanel({ tab }: { tab: Tab }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<ReviewStatus | "all">("all");
   const [author, setAuthor] = useState<string>("");
-  const locked = tab.encrypted;
+  const locked = tab.locked;
 
   const comments = useMemo(() => tab.model.annotations.filter(isComment), [tab.model.annotations]);
   const authors = useMemo(() => [...new Set(comments.map((a) => a.author ?? "").filter(Boolean))].sort(), [comments]);

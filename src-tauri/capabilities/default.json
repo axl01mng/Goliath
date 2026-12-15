@@ -32,6 +32,8 @@
     "allow-autosave-release",
     "allow-autosave-delete",
     "allow-autosave-release-window",
+    "allow-session-key-put",
+    "allow-session-key-take",
     "allow-recent-list",
     "allow-recent-clear",
     "allow-recent-remove",

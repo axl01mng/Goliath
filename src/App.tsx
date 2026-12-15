@@ -6,6 +6,7 @@ import { usePrefs } from "./state/prefs";
 import { useActiveTab, useApp } from "./state/store";
 import { Button } from "./components/ui";
 import { DialogHost } from "./app/Dialogs";
+import { PasswordRequestHost } from "./features/security/SecurityDialogs";
 import { DocumentArea } from "./app/DocumentArea";
 import { TabBar } from "./app/TabBar";
 import { Toasts } from "./app/Toasts";
@@ -16,6 +17,7 @@ import { WelcomeScreen } from "./app/WelcomeScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { cancelPrint } from "./features/export/print";
 import { PageSidebar } from "./features/pages/PageSidebar";
+import { CompareView } from "./features/compare/CompareView";
 import { Presentation } from "./features/viewer/Presentation";
 
 function PrintProgress() {
@@ -96,7 +98,9 @@ export function App() {
       {reading && tab && <ReadModeBar tab={tab} />}
       <ReadAloudBar />
       {presentation && tab && ready && <Presentation tab={tab} />}
+      <CompareView />
       <DialogHost />
+      <PasswordRequestHost />
       <PrintProgress />
       <DropOverlay />
       <Toasts />

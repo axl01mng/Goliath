@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { OcrLang } from "../features/ocr/engine";
 import type { Lang } from "../i18n";
 import { isTauri } from "../lib/platform";
 import type { Tool, ToolStyle } from "./types";
@@ -41,6 +42,8 @@ export interface Prefs {
   /** Voix de lecture à voix haute (nom de la voix du système). */
   speechVoice: string | null;
   speechRate: number;
+  /** Langue de la reconnaissance de texte (null : celle de l'interface). */
+  ocrLang: OcrLang | null;
 }
 
 const initialLanguage = (): Lang => {
@@ -68,6 +71,7 @@ export const DEFAULT_PREFS: Prefs = {
   trustedLinkHosts: [],
   speechVoice: null,
   speechRate: 1,
+  ocrLang: null,
 };
 
 interface PrefsStore extends Prefs {
@@ -120,6 +124,7 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   }
   if (typeof raw.speechVoice === "string" || raw.speechVoice === null) out.speechVoice = raw.speechVoice;
   if (typeof raw.speechRate === "number" && raw.speechRate >= 0.5 && raw.speechRate <= 2) out.speechRate = raw.speechRate;
+  if (raw.ocrLang === "fra" || raw.ocrLang === "eng" || raw.ocrLang === "fra+eng") out.ocrLang = raw.ocrLang;
   return out;
 }
 

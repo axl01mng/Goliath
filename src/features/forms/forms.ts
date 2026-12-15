@@ -1,106 +1,10 @@
-/** Champs de formulaire AcroForm d'une page, lus avec PDF.js. */
-import { getPdfPage, resources } from "../../state/registry";
-import type { FormValue, PageModel, Rect } from "../../state/types";
-import { applyMatrix, pageMatrix, type Matrix } from "../export/coords";
+/** Accès aux champs de formulaire du fichier ouvert dans un onglet, lus avec PDF.js. */
+import { getPdfPage, resources, type FileFields } from "../../state/registry";
+import type { FieldKind, PageModel } from "../../state/types";
+import { AnnotationMode } from "../viewer/pdfjs";
+import { toWidget, type FormWidget, type RawWidget } from "./widgets";
 
-export type WidgetKind = "text" | "checkbox" | "radio" | "combo" | "list";
-
-export interface FormWidget {
-  id: string;
-  fieldName: string;
-  kind: WidgetKind;
-  /** Zone dans l'espace de base de la page. */
-  rect: Rect;
-  multiline: boolean;
-  maxLen: number | null;
-  /** Valeur d'export d'une case à cocher ou d'un bouton radio. */
-  onValue: string;
-  options: { value: string; label: string }[];
-  initial: FormValue;
-  fontSize: number;
-  align: "left" | "center" | "right";
-  password: boolean;
-}
-
-interface RawWidget {
-  id: string;
-  annotationType: number;
-  fieldType?: string;
-  fieldName?: string;
-  rect: number[];
-  readOnly?: boolean;
-  hidden?: boolean;
-  multiLine?: boolean;
-  maxLen?: number;
-  fieldValue?: unknown;
-  checkBox?: boolean;
-  radioButton?: boolean;
-  pushButton?: boolean;
-  exportValue?: string;
-  buttonValue?: string;
-  options?: { exportValue?: string; displayValue?: string }[];
-  combo?: boolean;
-  textAlignment?: number;
-  password?: boolean;
-  defaultAppearanceData?: { fontSize?: number };
-}
-
-const WIDGET = 20;
-
-function invert(m: Matrix): Matrix {
-  const [a, b, c, d, e, f] = m;
-  const det = a * d - b * c;
-  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
-}
-
-function pdfRectToBase(rect: number[], page: PageModel): Rect {
-  const inv = invert(pageMatrix(page));
-  const p1 = applyMatrix(inv, { x: rect[0], y: rect[1] });
-  const p2 = applyMatrix(inv, { x: rect[2], y: rect[3] });
-  return { x: Math.min(p1.x, p2.x), y: Math.min(p1.y, p2.y), w: Math.abs(p2.x - p1.x), h: Math.abs(p2.y - p1.y) };
-}
-
-function toWidget(raw: RawWidget, page: PageModel): FormWidget | null {
-  if (raw.annotationType !== WIDGET || !raw.fieldName || raw.readOnly || raw.hidden) return null;
-  const rect = pdfRectToBase(raw.rect, page);
-  const fontSize = raw.defaultAppearanceData?.fontSize || 0;
-  const common = {
-    id: raw.id,
-    fieldName: raw.fieldName,
-    rect,
-    multiline: !!raw.multiLine,
-    maxLen: raw.maxLen && raw.maxLen > 0 ? raw.maxLen : null,
-    onValue: "",
-    options: [] as FormWidget["options"],
-    fontSize: fontSize > 0 ? fontSize : Math.max(6, Math.min(12, rect.h * 0.62)),
-    align: (["left", "center", "right"] as const)[raw.textAlignment ?? 0] ?? "left",
-    password: !!raw.password,
-  };
-  switch (raw.fieldType) {
-    case "Tx":
-      return { ...common, kind: "text", initial: typeof raw.fieldValue === "string" ? raw.fieldValue : "" };
-    case "Btn":
-      if (raw.pushButton) return null;
-      if (raw.radioButton) {
-        return { ...common, kind: "radio", onValue: raw.buttonValue ?? "", initial: typeof raw.fieldValue === "string" ? raw.fieldValue : "Off" };
-      }
-      return {
-        ...common,
-        kind: "checkbox",
-        onValue: raw.exportValue ?? "Yes",
-        initial: raw.fieldValue !== undefined && raw.fieldValue !== null && raw.fieldValue !== "Off" && raw.fieldValue !== "",
-      };
-    case "Ch": {
-      const options = (raw.options ?? []).map((o) => ({ value: o.exportValue ?? o.displayValue ?? "", label: o.displayValue ?? o.exportValue ?? "" }));
-      const value = Array.isArray(raw.fieldValue) ? (raw.fieldValue as string[]) : typeof raw.fieldValue === "string" ? [raw.fieldValue] : [];
-      return { ...common, kind: raw.combo ? "combo" : "list", options, initial: raw.combo ? (value[0] ?? "") : value };
-    }
-    default:
-      return null;
-  }
-}
-
-/** Champs modifiables d'une page (mis en cache). */
+/** Champs d'une page (mis en cache), y compris ceux en lecture seule. */
 export function pageWidgets(tabId: string, page: PageModel): Promise<FormWidget[]> {
   if (page.kind !== "pdf" || !page.source) return Promise.resolve([]);
   const res = resources(tabId);
@@ -115,7 +19,57 @@ export function pageWidgets(tabId: string, page: PageModel): Promise<FormWidget[
   return cached.then((list) => list.map((raw) => toWidget(raw, page)).filter((w): w is FormWidget => !!w));
 }
 
-/** Valeur courante d'un champ : modification de l'utilisateur, sinon valeur du fichier. */
-export function fieldValue(values: Record<string, FormValue>, widget: FormWidget): FormValue {
-  return widget.fieldName in values ? values[widget.fieldName] : widget.initial;
+const FILE_KINDS: Record<string, FieldKind> = { text: "text", checkbox: "checkbox", radiobutton: "radio", combobox: "combo", listbox: "list" };
+
+/** Champs du fichier, par nom complet (chargés une fois). */
+export function loadFileFields(tabId: string): Promise<FileFields> {
+  const res = resources(tabId);
+  if (!res.formFields) {
+    const names: FileFields = new Map();
+    const pdf = res.baseKey ? res.sources.get(res.baseKey)?.pdf : undefined;
+    const ready = (async () => {
+      const found = (await pdf?.getFieldObjects().catch(() => null)) as Map<string, { id: string; type: string; page: number }[]> | null | undefined;
+      // Un champ à plusieurs widgets est aussi décrit par un objet sans type : il ne compte pas.
+      for (const [name, list] of found ?? []) {
+        const widgets = list.filter((f) => f.type).map(({ id, type, page }) => ({ id, type, page }));
+        if (widgets.length) names.set(name, widgets);
+      }
+      return names;
+    })();
+    res.formFields = { names, ready };
+  }
+  return res.formFields.ready;
+}
+
+/** Type du champ du fichier qui porte ce nom (« other » : signature, bouton), s'il n'a pas été repris. */
+export function nameInFile(tabId: string, name: string, taken: readonly string[] | undefined): FieldKind | "other" | undefined {
+  const list = resources(tabId).formFields?.names.get(name);
+  const left = list?.find((f) => !taken?.includes(f.id));
+  return left && (FILE_KINDS[left.type] ?? "other");
+}
+
+/**
+ * Mode de rendu PDF.js d'une page : les champs repris dans le calque y sont masqués, puisque
+ * Goliath les affiche lui-même à leur nouvelle place.
+ */
+export function fieldRenderMode(tabId: string, sourceKey: string, taken: readonly string[] | undefined): number {
+  const res = resources(tabId);
+  if (sourceKey !== res.baseKey) return AnnotationMode.ENABLE;
+  const storage = res.sources.get(sourceKey)?.pdf.annotationStorage;
+  if (!storage) return AnnotationMode.ENABLE;
+  const hidden = (res.hiddenFields ??= new Set());
+  const wanted = new Set(taken);
+  for (const id of hidden) {
+    if (!wanted.has(id)) {
+      storage.remove(id);
+      hidden.delete(id);
+    }
+  }
+  for (const id of wanted) {
+    if (!hidden.has(id)) {
+      storage.setValue(id, { noView: true });
+      hidden.add(id);
+    }
+  }
+  return hidden.size ? AnnotationMode.ENABLE_STORAGE : AnnotationMode.ENABLE;
 }

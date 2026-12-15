@@ -22,6 +22,8 @@ const COMMANDS: &[&str] = &[
     "autosave_release",
     "autosave_delete",
     "autosave_release_window",
+    "session_key_put",
+    "session_key_take",
     // Fichiers récents
     "recent_list",
     "recent_clear",

@@ -14,11 +14,13 @@ import {
   displayToBase,
   mergeLineRects,
   rectFromPoints,
+  rectsIntersect,
   simplifyPath,
 } from "../../lib/geometry";
 import { usePrefs } from "../../state/prefs";
+import { resources } from "../../state/registry";
 import { getTab, toolStyle, useApp } from "../../state/store";
-import type { Annotation, MarkShape, PageModel, Point, Rect, TextAnnotation, Tool } from "../../state/types";
+import type { Annotation, FieldAnnotation, MarkShape, PageModel, Point, Rect, TextAnnotation, Tool } from "../../state/types";
 import { LINE_HEIGHT, TEXT_PADDING } from "../export/text";
 import {
   addAnnotation,
@@ -30,6 +32,10 @@ import {
   updateAnnotations,
   uprightRotation,
 } from "./actions";
+import { adoptFields, createField, nearbyLabels } from "../forms/edit";
+import { DEFAULT_SIZES, fieldKindOf, isField, isFormTool, isToggle } from "../forms/fields";
+import { loadFileFields, pageWidgets } from "../forms/forms";
+import { fieldFromWidget } from "../forms/widgets";
 import { sampleColors, spanFontStyle } from "./editText";
 import {
   annotationBounds,
@@ -98,7 +104,7 @@ type Drag =
   | { kind: "vertex"; id: string; index: number; origin: Annotation; preview: Annotation }
   | { kind: "create"; tool: Tool; start: Point; current: Point; points: Point[]; shift: boolean }
   | { kind: "erase"; last: Point; key: string }
-  | { kind: "zone"; tool: Tool; start: Point; current: Point; startClient: Point };
+  | { kind: "zone"; tool: Tool; start: Point; current: Point; startClient: Point; /** Rectangle tracé (pas de sélection de texte). */ box?: boolean };
 
 type CreateDrag = Extract<Drag, { kind: "create" }>;
 
@@ -117,13 +123,34 @@ interface Props {
   height: number;
   pageRef: RefObject<HTMLDivElement | null>;
   interactive: boolean;
+  /** La page porte les champs de formulaire du fichier (première occurrence). */
+  fileFields: boolean;
 }
 
-export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, interactive }: Props) {
+/** Champs du fichier présents sur la page, tant qu'ils n'ont pas été repris dans le calque. */
+function useFileFields(tabId: string, page: PageModel, enabled: boolean): FieldAnnotation[] {
+  const [list, setList] = useState<FieldAnnotation[]>([]);
+  const taken = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.model.takenFields);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    void loadFileFields(tabId);
+    if (page.kind === "pdf" && page.source === resources(tabId).baseKey) {
+      void pageWidgets(tabId, page).then((widgets) => alive && setList(widgets.map((w) => fieldFromWidget(w, page, `file:${w.id}`))));
+    }
+    return () => {
+      alive = false;
+      setList([]);
+    };
+  }, [tabId, page, enabled]);
+  return useMemo(() => list.filter((f) => !taken?.includes(f.adopted!.ref)), [list, taken]);
+}
+
+export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, interactive, fileFields }: Props) {
   const t = useT();
   const allAnnotations = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.model.annotations);
   const selection = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.selection);
-  const locked = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.encrypted ?? false);
+  const locked = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.locked ?? false);
   const tool = useApp((s) => s.tool);
   const editingId = useApp((s) => s.editingId);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -138,15 +165,20 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
   const s = zoom * CSS_UNITS;
   const matrix = baseToDisplayMatrix(page.width, page.height, page.rotation, s);
 
+  // Préparation d'un formulaire : les champs se déplacent au lieu de se remplir.
+  const designing = interactive && isFormTool(tool);
+  const fromFile = useFileFields(tabId, page, designing && fileFields && !locked);
+
   // Annotations affichées, avec l'aperçu du geste en cours.
   const shown = useMemo(() => {
-    if (!drag) return annotations;
-    return annotations.map((a) => {
+    const visible = designing ? [...annotations, ...fromFile] : annotations.filter((a) => a.type !== "field");
+    if (!drag) return visible;
+    return visible.map((a) => {
       if (drag.kind === "move" && drag.ids.includes(a.id)) return translateAnnotation(a, drag.delta.x, drag.delta.y);
       if ((drag.kind === "resize" || drag.kind === "vertex") && drag.id === a.id) return drag.preview;
       return a;
     });
-  }, [annotations, drag]);
+  }, [annotations, fromFile, designing, drag]);
 
   const toBase = useCallback(
     (clientX: number, clientY: number): Point => {
@@ -159,12 +191,13 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
   const hitAt = useCallback(
     (p: Point): Annotation | undefined => {
       const tolerance = 5 / s;
-      for (let i = annotations.length - 1; i >= 0; i--) {
-        if (hitTest(annotations[i], p, Math.max(2, tolerance))) return annotations[i];
+      const pool: Annotation[] = designing ? [...fromFile, ...annotations.filter(isField)] : annotations.filter((a) => !isField(a));
+      for (let i = pool.length - 1; i >= 0; i--) {
+        if (hitTest(pool[i], p, Math.max(2, tolerance))) return pool[i];
       }
       return undefined;
     },
-    [annotations, s],
+    [annotations, fromFile, designing, s],
   );
 
   // Un polygone en cours est abandonné si l'outil change ou si un autre commence ailleurs.
@@ -256,7 +289,8 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
           if (d.preview !== d.origin) updateAnnotations(tabId, [d.id], () => ({ ...d.preview, modifiedAt: Date.now() }));
           break;
         case "create":
-          createFromDrag(tabId, page, d, s);
+          if (isFormTool(d.tool)) fieldFromDrag(tabId, page, zoom, d, s, pageRef.current);
+          else createFromDrag(tabId, page, d, s);
           break;
         case "erase": {
           // Les tracés entièrement gommés quittent la sélection.
@@ -270,8 +304,12 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         }
         case "zone": {
           const moved = Math.hypot(e.clientX - d.startClient.x, e.clientY - d.startClient.y) > 5;
-          if (d.tool === "editText") {
+          if (d.tool === "formEdit") {
+            if (moved) await selectFieldsIn(tabId, page, rectFromPoints(d.start, d.current), fromFile);
+          } else if (d.tool === "editText") {
             await coverFromGesture(tabId, page, zoom, d, moved, e, pageRef.current);
+          } else if (d.tool === "redact") {
+            redactFromGesture(tabId, page, zoom, d, moved, pageRef.current);
           } else if (MARKUP_TOOLS.includes(d.tool)) {
             const id = markupFromGesture(tabId, page, zoom, d, moved, pageRef.current);
             if (id && d.tool === "replace") useApp.setState({ editingId: id });
@@ -280,7 +318,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         }
       }
     },
-    [tabId, page, s, zoom, pageRef],
+    [tabId, page, s, zoom, pageRef, fromFile],
   );
 
   useEffect(() => {
@@ -297,7 +335,8 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
 
       // Poignées de redimensionnement et sommets.
       const handleEl = target.closest<HTMLElement>("[data-handle]");
-      if (handleEl && currentTool === "select") {
+      const form = isFormTool(currentTool);
+      if (handleEl && (currentTool === "select" || form)) {
         const id = handleEl.dataset.annotation!;
         const origin = annotations.find((a) => a.id === id);
         if (!origin) return;
@@ -312,7 +351,39 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         return;
       }
 
-      if (currentTool === "select") {
+      const overField = form ? hitAt(p) : undefined;
+      if (overField?.id.startsWith("file:") && isField(overField)) {
+        // Champ du fichier : il est d'abord repris dans le calque, puis suit le pointeur.
+        e.preventDefault();
+        e.stopPropagation();
+        window.getSelection()?.removeAllRanges();
+        let held = true;
+        window.addEventListener("pointerup", () => (held = false), { once: true });
+        const add = e.shiftKey || e.ctrlKey || e.metaKey;
+        const startClient = { x: e.clientX, y: e.clientY };
+        void adoptFields(tabId, [overField.name]).then((adopted) => {
+          const id = adopted.get(overField.adopted!.ref);
+          if (!id) return;
+          const selection = add ? [...(getTab(tabId)?.selection ?? []), id] : [id];
+          useApp.getState().updateTab(tabId, { selection });
+          if (held) setDrag({ kind: "move", ids: selection, start: p, startClient, delta: { x: 0, y: 0 }, moved: false });
+        });
+        return;
+      }
+      if (form && !overField) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.getSelection()?.removeAllRanges();
+        if (fieldKindOf(currentTool)) {
+          setDrag({ kind: "create", tool: currentTool, start: p, current: p, points: [p], shift: e.shiftKey });
+        } else {
+          if (getTab(tabId)?.selection.length) app.updateTab(tabId, { selection: [] });
+          setDrag({ kind: "zone", tool: currentTool, start: p, current: p, startClient: { x: e.clientX, y: e.clientY }, box: true });
+        }
+        return;
+      }
+
+      if (currentTool === "select" || form) {
         const hit = hitAt(p);
         if (!hit) {
           if (getTab(tabId)?.selection.length) app.updateTab(tabId, { selection: [] });
@@ -400,6 +471,15 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         return;
       }
 
+      if (currentTool === "redact") {
+        // Un geste qui commence sur du texte le sélectionne ; ailleurs, il trace un rectangle.
+        const onText = target.tagName === "SPAN" && !!target.closest(".textLayer") && !target.classList.contains("markedContent") && !!target.textContent?.trim();
+        window.getSelection()?.removeAllRanges();
+        if (!onText || e.altKey) e.preventDefault();
+        setDrag({ kind: "zone", tool: currentTool, start: p, current: p, startClient: { x: e.clientX, y: e.clientY }, box: !onText || e.altKey });
+        return;
+      }
+
       if (MARKUP_TOOLS.includes(currentTool)) {
         // La sélection de texte suit son cours ; la zone sert si aucun texte n'est sélectionné.
         setDrag({ kind: "zone", tool: currentTool, start: p, current: p, startClient: { x: e.clientX, y: e.clientY } });
@@ -414,7 +494,8 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         setPoly({ ...cur, hover: e.shiftKey ? snapAngle(last, p) : p });
         return;
       }
-      if (dragRef.current || useApp.getState().tool !== "select") {
+      const hoverTool = useApp.getState().tool;
+      if (dragRef.current || (hoverTool !== "select" && !isFormTool(hoverTool))) {
         if (el.dataset.hover) {
           delete el.dataset.hover;
           el.style.cursor = "";
@@ -504,13 +585,13 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
 
   const draft = drag?.kind === "create" ? draftAnnotation(page, drag, s) : poly ? polyDraftAnnotation(page, poly) : null;
   const zone =
-    drag?.kind === "zone" && drag.tool === "editText"
+    drag?.kind === "zone" && (drag.tool === "editText" || drag.box)
       ? rectFromPoints(drag.start, drag.current)
       : drag?.kind === "create" && drag.tool === "textbox" && !isTiny(drag, s)
         ? rectFromPoints(drag.start, drag.current)
         : null;
-  const capturing = interactive && !locked && DRAW_TOOLS.includes(tool);
-  const cursor = !capturing ? undefined : tool === "text" ? "text" : tool === "eraser" ? ERASER_CURSOR : "crosshair";
+  const capturing = interactive && !locked && (designing || DRAW_TOOLS.includes(tool));
+  const cursor = !capturing ? undefined : tool === "formEdit" ? "default" : tool === "text" ? "text" : tool === "eraser" ? ERASER_CURSOR : "crosshair";
   const baseStyle: CSSProperties = {
     position: "absolute",
     left: 0,
@@ -554,7 +635,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
 
 /** Annotations dont le double-clic ouvre un éditeur (texte, note ou commentaire). */
 function hasPopup(a: Annotation): boolean {
-  return a.type !== "image" && a.type !== "mark";
+  return a.type !== "image" && a.type !== "mark" && a.type !== "redact" && a.type !== "field";
 }
 
 function constrain(start: Point, current: Point, square: boolean): Rect {
@@ -663,9 +744,53 @@ function draftAnnotation(page: PageModel, d: CreateDrag, s: number): Annotation 
       const stamp = currentStamp();
       return { ...base, type: "stamp", rect: uprightRect(rectFromPoints(d.start, d.current), page), rotation: uprightRotation(page), ...stamp };
     }
+    case "formText":
+    case "formCheck":
+    case "formRadio":
+    case "formCombo":
+    case "formList": {
+      if (isTiny(d, s)) return null;
+      const kind = fieldKindOf(d.tool)!;
+      return {
+        ...base,
+        type: "field",
+        kind,
+        rect: uprightRect(constrain(d.start, d.current, d.shift || isToggle(kind)), page),
+        rotation: uprightRotation(page),
+        name: "",
+        size: 12,
+        align: "left",
+        color: "#111827",
+        options: [],
+        border: "#6366f1",
+        background: null,
+      };
+    }
     default:
       return null;
   }
+}
+
+/** Champ de formulaire tracé, ou posé d'un clic à la taille habituelle. */
+function fieldFromDrag(tabId: string, page: PageModel, zoom: number, d: CreateDrag, s: number, pageEl: HTMLElement | null) {
+  const kind = fieldKindOf(d.tool);
+  if (!kind) return;
+  const draft = draftAnnotation(page, d, s);
+  const rect = draft?.type === "field" && draft.rect.w >= 6 && draft.rect.h >= 6 ? draft.rect : null;
+  if (draft && !rect) return;
+  const size = DEFAULT_SIZES[kind];
+  const zone = rect ? rectFromPoints(d.start, d.current) : isToggle(kind) ? centeredRect(d.start, size.w, size.h) : { ...d.start, ...size };
+  createField(tabId, page, kind, d.start, rect, nearbyLabels(pageEl, page, zoom, zone, kind));
+}
+
+/** Sélectionne les champs touchés par un cadre ; ceux du fichier sont repris dans le calque. */
+async function selectFieldsIn(tabId: string, page: PageModel, zone: Rect, fromFile: FieldAnnotation[]) {
+  const touched = (a: FieldAnnotation) => rectsIntersect(annotationBounds(a), zone);
+  const refs = new Set(fromFile.filter(touched).map((a) => a.adopted!.ref));
+  if (refs.size) await adoptFields(tabId, fromFile.filter(touched).map((a) => a.name));
+  const tab = getTab(tabId);
+  const ids = (tab?.model.annotations ?? []).filter((a) => isField(a) && a.pageId === page.id && touched(a)).map((a) => a.id);
+  useApp.getState().updateTab(tabId, { selection: ids });
 }
 
 function createFromDrag(tabId: string, page: PageModel, d: CreateDrag, s: number) {
@@ -840,6 +965,23 @@ function markupFromGesture(
   return annotation.id;
 }
 
+/** Marque de caviardage : le texte sélectionné, ou le rectangle tracé. */
+function redactFromGesture(tabId: string, page: PageModel, zoom: number, d: Extract<Drag, { kind: "zone" }>, moved: boolean, pageEl: HTMLElement | null) {
+  let rects: Rect[] = [];
+  if (!d.box) {
+    rects = (pageEl && selectionRectsOnPage(page, zoom, pageEl)?.rects) ?? [];
+    window.getSelection()?.removeAllRanges();
+  } else if (moved) {
+    const clip = (p: Point) => ({ x: Math.min(Math.max(p.x, 0), page.width), y: Math.min(Math.max(p.y, 0), page.height) });
+    const zone = rectFromPoints(clip(d.start), clip(d.current));
+    if (zone.w > 2 && zone.h > 2) rects = [zone];
+  }
+  if (!rects.length) return;
+  const style = toolStyle("redact");
+  const label = style.label?.trim();
+  addAnnotation(tabId, { ...newAnnotationBase(page.id), type: "redact", rects, color: style.color, ...(label ? { label } : {}) }, false);
+}
+
 async function coverFromGesture(
   tabId: string,
   page: PageModel,
@@ -903,6 +1045,8 @@ async function coverFromGesture(
 
 function resizePreview(a: Annotation, handle: Handle, dx: number, dy: number, shift: boolean): Annotation {
   switch (a.type) {
+    case "field":
+      return { ...a, rect: resizeRotatedBox(a.rect, a.rotation, handle, dx, dy, isToggle(a.kind) ? !shift : shift) };
     case "text":
     case "image":
     case "stamp": {
@@ -915,6 +1059,8 @@ function resizePreview(a: Annotation, handle: Handle, dx: number, dy: number, sh
       return { ...a, rect: resizeBox(a.rect, handle, dx, dy, shift) };
     case "mark":
       return { ...a, rect: resizeBox(a.rect, handle, dx, dy, true) };
+    case "redact":
+      return { ...a, rects: [resizeBox(a.rects[0], handle, dx, dy, shift)] };
     case "ink":
     case "polygon":
     case "polyline":
@@ -968,7 +1114,7 @@ function SelectionFrame({ a, scale, single }: { a: Annotation; scale: number; si
   ));
   if (lineLike && vertexHandles) return <>{vertexHandles}</>;
 
-  const boxed = a.type === "text" || a.type === "image" || a.type === "stamp";
+  const boxed = a.type === "text" || a.type === "image" || a.type === "stamp" || a.type === "field";
   const frameRect = boxed ? a.rect : (editableRect(a) ?? annotationBounds(a));
   const pad = boxed ? 0 : 3 / scale;
   const style: CSSProperties = {

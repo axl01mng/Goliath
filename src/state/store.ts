@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { commit, redo as historyRedo, undo as historyUndo, type HistoryState } from "./history";
 import { sanitizeScale } from "../features/annotations/measure";
+import { isFormTool } from "../features/forms/fields";
+import { allows } from "../features/security/security";
 import { usePrefs } from "./prefs";
 import type { DocModel, Tab, Tool, ToolStyle } from "./types";
 
@@ -42,6 +44,7 @@ const TOOL_DEFAULTS: Partial<Record<Tool, Partial<ToolStyle>>> = {
   measureDistance: { color: "#2563eb", width: 1 },
   measurePerimeter: { color: "#2563eb", width: 1 },
   measureArea: { color: "#2563eb", width: 1 },
+  redact: { color: "#000000", label: "" },
 };
 
 const MEASURE_TOOLS: Tool[] = ["measureDistance", "measurePerimeter", "measureArea"];
@@ -77,7 +80,33 @@ export type DialogState =
   | { type: "update"; version: string; notes?: string }
   | { type: "openLink"; url: string }
   | { type: "docProperties" }
-  | { type: "printOptions" };
+  | { type: "printOptions" }
+  | { type: "compare" }
+  | { type: "redactSearch" }
+  | { type: "redactApply" }
+  | { type: "redactResult"; report: RedactReport }
+  | { type: "ocr" }
+  | { type: "protect" }
+  | { type: "unlock"; tabId: string };
+
+/** Mot de passe demandé pour un autre fichier, par-dessus la boîte de dialogue en cours. */
+export interface PasswordRequest {
+  name: string;
+  /** Mot de passe des autorisations (sinon : mot de passe d'ouverture). */
+  owner: boolean;
+  /** Le précédent était incorrect. */
+  retry: boolean;
+  answer: (password: string | null) => void;
+}
+
+/** Bilan affiché après un caviardage. */
+export interface RedactReport {
+  name: string;
+  zones: number;
+  /** Pages converties en image (numéros à partir de 1). */
+  imagePages: number[];
+  leftovers: { text: string; where: number | "outline" | "info" | "form" | "comment" }[];
+}
 
 export interface RecoverableSession {
   id: string;
@@ -113,6 +142,8 @@ export interface SearchState {
   showResults: boolean;
   running: boolean;
   matches: SearchMatch[];
+  /** Pages sans texte, où la recherche ne peut rien trouver. */
+  withoutText: number;
   current: number;
   /** Incrémenté pour demander de faire défiler jusqu'au résultat courant. */
   revealToken: number;
@@ -125,6 +156,7 @@ interface AppState {
   dialog: DialogState | null;
   /** Boîtes de dialogue recouvertes par la courante (ex. l'aide ouverte par-dessus la récupération). */
   dialogStack: DialogState[];
+  passwordRequest: PasswordRequest | null;
   toasts: Toast[];
   search: SearchState;
   presentation: boolean;
@@ -146,7 +178,7 @@ interface AppState {
   removeTab: (id: string) => void;
   setActiveTab: (id: string | null) => void;
   moveTab: (from: number, to: number) => void;
-  edit: (tabId: string, recipe: (model: DocModel) => DocModel, options?: { coalesceKey?: string }) => void;
+  edit: (tabId: string, recipe: (model: DocModel) => DocModel, options?: { coalesceKey?: string; /** Saisie dans un champ, permise sur certains documents verrouillés. */ fill?: boolean }) => void;
   undo: (tabId: string) => void;
   redo: (tabId: string) => void;
   setTool: (tool: Tool) => void;
@@ -167,6 +199,7 @@ export const initialSearch: SearchState = {
   showResults: false,
   running: false,
   matches: [],
+  withoutText: 0,
   current: -1,
   revealToken: 0,
 };
@@ -185,6 +218,7 @@ export const useApp = create<AppState>((set, get) => ({
   tool: "select",
   dialog: null,
   dialogStack: [],
+  passwordRequest: null,
   toasts: [],
   search: initialSearch,
   presentation: false,
@@ -230,7 +264,8 @@ export const useApp = create<AppState>((set, get) => ({
   edit: (tabId, recipe, options) =>
     set((s) => ({
       tabs: s.tabs.map((t) => {
-        if (t.id !== tabId || t.status !== "ready" || t.encrypted) return t;
+        if (t.id !== tabId || t.status !== "ready") return t;
+        if (t.locked && !(options?.fill && t.restrictions !== null && allows(t.restrictions, "fill"))) return t;
         const next = recipe(t.model);
         if (next === t.model) return t;
         return { ...t, ...fromHistory(commit(historyOf(t), next, { coalesceKey: options?.coalesceKey })) };
@@ -247,7 +282,13 @@ export const useApp = create<AppState>((set, get) => ({
       tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, ...fromHistory(historyRedo(historyOf(t))), selection: [] } : t)),
     })),
 
-  setTool: (tool) => set({ tool, editingId: null }),
+  setTool: (tool) =>
+    set((s) => ({
+      tool,
+      editingId: null,
+      // Les champs ne se sélectionnent que pendant la préparation du formulaire, et eux seuls.
+      ...(isFormTool(tool) !== isFormTool(s.tool) ? { tabs: s.tabs.map((x) => (x.selection.length ? { ...x, selection: [] } : x)) } : {}),
+    })),
   openDialog: (dialog) =>
     set((s) => ({
       dialog,

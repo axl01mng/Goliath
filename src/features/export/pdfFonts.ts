@@ -5,6 +5,7 @@
 import { Encodings, Font, FontNames, type EncodingType } from "@pdf-lib/standard-fonts";
 import { PDFArray, PDFDict, PDFFlateStream, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream } from "pdf-lib";
 import { parseContent, type CsValue } from "./contentStream";
+import { undoPredictor } from "./predictor";
 
 export interface FontInfo {
   /** Nom PostScript, sans le préfixe de sous-ensemble. */
@@ -34,7 +35,7 @@ export const codeOf = (bytes: Uint8Array) => bytes.reduce((n, b) => n * 256 + b,
 
 /** Contenu décodé d'un flux. */
 export function streamBytes(stream: PDFStream): Uint8Array {
-  if (stream instanceof PDFRawStream) return decodePDFRawStream(stream).decode();
+  if (stream instanceof PDFRawStream) return undoPredictor(stream, decodePDFRawStream(stream).decode());
   if (stream instanceof PDFFlateStream) return stream.getUnencodedContents();
   return stream.getContents();
 }

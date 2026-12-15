@@ -65,9 +65,22 @@ pub fn autosave_release(state: State<'_, AppState>, session: String) {
     state.claims.lock().unwrap().remove(&session);
 }
 
+/// Garde la clé d'une session chiffrée jusqu'à ce que la fenêtre qui la reprend la demande.
+#[tauri::command]
+pub fn session_key_put(state: State<'_, AppState>, session: String, key: Vec<u8>) {
+    state.session_keys.lock().unwrap().insert(session, key);
+}
+
+/// Remet la clé une seule fois.
+#[tauri::command]
+pub fn session_key_take(state: State<'_, AppState>, session: String) -> Option<Vec<u8>> {
+    state.session_keys.lock().unwrap().remove(&session)
+}
+
 #[tauri::command]
 pub fn autosave_delete(state: State<'_, AppState>, session: String) -> CmdResult<()> {
     state.claims.lock().unwrap().remove(&session);
+    state.session_keys.lock().unwrap().remove(&session);
     state.sessions.delete(&session)
 }
 

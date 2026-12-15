@@ -54,6 +54,21 @@ export function IconButton({ label, shortcut, active, className, children, ...pr
   );
 }
 
+/** Champ de saisie compact des panneaux. */
+export const inputClass = "h-8 rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1.5";
+
+/** Ligne d'un panneau de propriétés : intitulé, puis réglage. */
+export function PropertyRow({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor?: string }) {
+  return (
+    <div className="mb-4">
+      <label htmlFor={htmlFor} className="mb-1.5 block text-[11.5px] font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
 export function Separator() {
   return <div className="mx-1 h-5 w-px shrink-0 bg-[var(--panel-border)]" aria-hidden="true" />;
 }

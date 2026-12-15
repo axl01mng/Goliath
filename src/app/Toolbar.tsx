@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  CircleDot,
   Cloud,
   Dot,
   DraftingCompass,
@@ -15,6 +16,7 @@ import {
   Hand,
   Highlighter,
   ImagePlus,
+  List,
   MessageSquareQuote,
   MessagesSquare,
   MousePointer2,
@@ -26,15 +28,22 @@ import {
   Presentation,
   Printer,
   Proportions,
+  RectangleEllipsis,
   Redo2,
   Replace,
   Ruler,
   Save,
   Scan,
+  ScanSearch,
+  ShieldCheck,
+  SquaresExclude,
   Search,
   Signature,
   Slash,
   Square,
+  SquareCheck,
+  SquareChevronDown,
+  SquareDashedMousePointer,
   SquareDashedText,
   Stamp,
   StickyNote,
@@ -58,6 +67,7 @@ import { MenuButton, ToolGroupButton, type MenuEntry } from "../components/Menu"
 import { CUSTOM_STAMP, STAMP_PRESETS, stampPreset } from "../features/annotations/stamps";
 import { chooseStamp, runCommand, TOOL_COMMANDS } from "../features/system/commands";
 import { shortcutLabel } from "../features/system/shortcuts";
+import { can } from "../features/security/access";
 import { goToPage, onFocusRequest } from "../features/viewer/viewerEvents";
 import { ZOOM_STEPS } from "../features/viewer/layout";
 
@@ -71,8 +81,28 @@ const COMMAND_OF = Object.fromEntries(Object.entries(TOOL_COMMANDS).map(([comman
 
 const icon = (node: ReactNode) => node;
 
+interface ToolGroup {
+  id: string;
+  label: MessageKey;
+  tools: ToolDef[];
+}
+
+/** Création de formulaires : groupe placé en fin de barre. */
+const FORM_GROUP: ToolGroup = {
+  id: "form",
+  label: "toolbar.group.form",
+  tools: [
+    { tool: "formText", label: "tool.formText", icon: icon(<RectangleEllipsis size={17} />) },
+    { tool: "formCheck", label: "tool.formCheck", icon: icon(<SquareCheck size={17} />) },
+    { tool: "formRadio", label: "tool.formRadio", icon: icon(<CircleDot size={17} />) },
+    { tool: "formCombo", label: "tool.formCombo", icon: icon(<SquareChevronDown size={17} />) },
+    { tool: "formList", label: "tool.formList", icon: icon(<List size={17} />) },
+    { tool: "formEdit", label: "tool.formEdit", icon: icon(<SquareDashedMousePointer size={17} />) },
+  ],
+};
+
 /** Groupes d'outils : le bouton affiche le dernier outil choisi dans le groupe. */
-const GROUPS: { id: string; label: MessageKey; tools: ToolDef[] }[] = [
+const GROUPS: ToolGroup[] = [
   {
     id: "markup",
     label: "toolbar.group.markup",
@@ -224,7 +254,9 @@ function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
   const reading = useApp((s) => s.reading);
   const items: MenuEntry[] = [
     commandEntry("new_document", t("newDoc.menu")),
-    commandEntry("doc_properties", t("docProps.title"), { separator: true, disabled: !ready }),
+    commandEntry("ocr", t("ocr.menu"), { separator: true, disabled: !ready }),
+    commandEntry("protect", t("security.protect"), { disabled: !ready }),
+    commandEntry("doc_properties", t("docProps.title"), { disabled: !ready }),
     commandEntry("save_text", t("menu.saveText"), { disabled: !ready }),
     reading
       ? commandEntry("read_stop", t("speech.stop"))
@@ -238,6 +270,7 @@ function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
     commandEntry("merge", t("merge.title"), { separator: true }),
     commandEntry("split", t("split.title"), { disabled: !ready }),
     commandEntry("extract", t("extract.title"), { disabled: !ready }),
+    commandEntry("compare", t("compare.menu")),
     commandEntry("save_as", t("toolbar.saveAs"), { separator: true, disabled: !ready }),
     commandEntry("detach_tab", t("tabs.detach"), { disabled: !ready }),
     commandEntry("shortcuts", t("shortcuts.title")),
@@ -314,6 +347,26 @@ function StampButton({ active, disabled }: { active: boolean; disabled: boolean 
   );
 }
 
+function RedactButton({ active, disabled }: { active: boolean; disabled: boolean }) {
+  const t = useT();
+  return (
+    <ToolGroupButton
+      label={t("tool.redact")}
+      groupLabel={t("toolbar.group.redact")}
+      shortcut={shortcutLabel("tool_redact")}
+      icon={<SquaresExclude size={17} />}
+      active={active}
+      disabled={disabled}
+      onClick={() => runCommand("tool_redact")}
+      items={[
+        { id: "tool_redact", label: t("tool.redact"), icon: <SquaresExclude size={17} />, checked: active, onSelect: () => runCommand("tool_redact") },
+        { id: "redact_search", label: t("redact.searchTitle"), icon: <ScanSearch size={17} />, checked: false, onSelect: () => runCommand("redact_search") },
+        { id: "redact_apply", label: t("redact.applyMenu"), icon: <ShieldCheck size={17} />, checked: false, separator: true, onSelect: () => runCommand("redact_apply") },
+      ]}
+    />
+  );
+}
+
 export function Toolbar() {
   const t = useT();
   const tab = useActiveTab();
@@ -325,12 +378,14 @@ export function Toolbar() {
   // Dernier outil choisi dans chaque groupe.
   const [lastInGroup, setLastInGroup] = useState<Record<string, Tool>>({});
   useEffect(() => {
-    const group = GROUPS.find((g) => g.tools.some((d) => d.tool === tool));
+    const group = [...GROUPS, FORM_GROUP].find((g) => g.tools.some((d) => d.tool === tool));
     if (group && lastInGroup[group.id] !== tool) setLastInGroup((m) => ({ ...m, [group.id]: tool }));
   }, [tool, lastInGroup]);
   if (!tab) return null;
   const ready = tab.status === "ready";
-  const locked = !ready || tab.encrypted;
+  const locked = !ready || tab.locked;
+  // Un document verrouillé peut rester remplissable : on enregistre alors les champs saisis.
+  const readOnly = !ready || !can(tab, "fill");
   const count = tab.model.pages.length;
 
   const plainTool = (id: Tool, label: MessageKey, node: ReactNode, viewTool = false) => (
@@ -355,17 +410,17 @@ export function Toolbar() {
       <IconButton label={t("toolbar.open")} shortcut={shortcutLabel("open")} onClick={() => runCommand("open")}>
         <FolderOpen size={17} />
       </IconButton>
-      <IconButton label={t("toolbar.save")} shortcut={shortcutLabel("save")} onClick={() => runCommand("save")} disabled={locked} className={cx(ready && isDirty(tab) && "text-accent-700 dark:text-accent-300")}>
+      <IconButton label={t("toolbar.save")} shortcut={shortcutLabel("save")} onClick={() => runCommand("save")} disabled={readOnly} className={cx(ready && isDirty(tab) && "text-accent-700 dark:text-accent-300")}>
         <Save size={17} />
       </IconButton>
       <IconButton label={t("toolbar.print")} shortcut={shortcutLabel("print")} onClick={() => runCommand("print")} disabled={!ready}>
         <Printer size={17} />
       </IconButton>
       <Separator />
-      <IconButton label={t("toolbar.undo")} shortcut={shortcutLabel("undo")} onClick={() => runCommand("undo")} disabled={locked || tab.past.length === 0}>
+      <IconButton label={t("toolbar.undo")} shortcut={shortcutLabel("undo")} onClick={() => runCommand("undo")} disabled={readOnly || tab.past.length === 0}>
         <Undo2 size={17} />
       </IconButton>
-      <IconButton label={t("toolbar.redo")} shortcut={shortcutLabel("redo")} onClick={() => runCommand("redo")} disabled={locked || tab.future.length === 0}>
+      <IconButton label={t("toolbar.redo")} shortcut={shortcutLabel("redo")} onClick={() => runCommand("redo")} disabled={readOnly || tab.future.length === 0}>
         <Redo2 size={17} />
       </IconButton>
       <Separator />
@@ -375,7 +430,7 @@ export function Toolbar() {
         {plainTool("hand", "tool.hand", <Hand size={17} />, true)}
         <Separator />
         {plainTool("note", "tool.note", <StickyNote size={17} />)}
-        {GROUPS.map((group) => {
+        {[...GROUPS, FORM_GROUP].map((group) => {
           const shown = group.tools.find((d) => d.tool === tool) ?? group.tools.find((d) => d.tool === lastInGroup[group.id]) ?? group.tools[0];
           const command = COMMAND_OF[shown.tool]!;
           const button = (
@@ -397,6 +452,18 @@ export function Toolbar() {
                   shortcut: shortcutLabel(COMMAND_OF[d.tool]!) || undefined,
                   onSelect: () => runCommand(COMMAND_OF[d.tool]!),
                 })),
+                ...(group.id === "form"
+                  ? [
+                      {
+                        id: "form_fill",
+                        label: t("form.fill"),
+                        icon: <MousePointer2 size={17} />,
+                        checked: tool === "select",
+                        separator: true,
+                        onSelect: () => runCommand("tool_select"),
+                      },
+                    ]
+                  : []),
                 ...(group.id === "fill"
                   ? [
                       { id: "add_signature", label: t("tool.signature"), icon: <Signature size={17} />, checked: false, separator: true, onSelect: () => runCommand("add_signature") },
@@ -415,9 +482,14 @@ export function Toolbar() {
                 <Signature size={17} />
               </IconButton>,
             ];
+          if (group.id === "form")
+            return [
+              plainTool("editText", "tool.editText", <TextCursorInput size={17} />),
+              <RedactButton key="redact" active={tool === "redact"} disabled={locked} />,
+              button,
+            ];
           return button;
         })}
-        {plainTool("editText", "tool.editText", <TextCursorInput size={17} />)}
       </div>
 
       <div className="flex-1" />

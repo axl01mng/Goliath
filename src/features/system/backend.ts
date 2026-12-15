@@ -222,6 +222,16 @@ export const backend = {
     async remove(session: string): Promise<void> {
       if (isTauri()) await call("autosave_delete", { session });
     },
+    /** Confie à Rust, en mémoire seulement, la clé d'une session destinée à une autre fenêtre. */
+    async stashKey(session: string, key: Uint8Array): Promise<void> {
+      if (isTauri()) await call("session_key_put", { session, key: [...key] });
+    },
+    /** Récupère (une seule fois) la clé transmise par `stashKey`. */
+    async takeKey(session: string): Promise<Uint8Array | null> {
+      if (!isTauri()) return null;
+      const key = await call<number[] | null>("session_key_take", { session });
+      return key ? Uint8Array.from(key) : null;
+    },
     /** Libère les sessions encore réservées par cette fenêtre (page rechargée). */
     async releaseWindow(): Promise<void> {
       if (isTauri()) await call("autosave_release_window");

@@ -6,6 +6,8 @@ import { addAsset } from "../../state/registry";
 import { getTab, toolStyle, useApp } from "../../state/store";
 import type { Annotation, ImageAsset, PageModel, Point, Rect, Rotation, TextAnnotation, Tool } from "../../state/types";
 import { TEXT_PADDING, LINE_HEIGHT } from "../export/text";
+import { detachedField, fieldsOf, uniqueName } from "../forms/fields";
+import { nameInFile } from "../forms/forms";
 import { annotationBounds, translateAnnotation } from "./geometry";
 
 export function newAnnotationBase(pageId: string) {
@@ -62,9 +64,19 @@ export function duplicateSelection(tabId: string) {
   const tab = getTab(tabId);
   if (!tab?.selection.length) return;
   const set = new Set(tab.selection);
-  const copies = tab.model.annotations
+  const copies: Annotation[] = tab.model.annotations
     .filter((a) => set.has(a.id))
     .map((a) => ({ ...translateAnnotation(structuredClone(a), 12, 12), id: uid("a"), createdAt: Date.now() }));
+  // Un champ copié devient un champ à part ; un bouton radio, un choix de plus dans son groupe.
+  const fields = fieldsOf(tab.model);
+  copies.forEach((a, i) => {
+    if (a.type !== "field") return;
+    const copy = detachedField(a);
+    if (a.kind === "radio") copy.onValue = uniqueName(a.onValue ?? a.name, (v) => fields.some((f) => f.name === a.name && f.onValue === v));
+    else copy.name = uniqueName(a.name, (n) => fields.some((f) => f.name === n) || !!nameInFile(tabId, n, tab.model.takenFields));
+    copies[i] = copy;
+    fields.push(copy);
+  });
   useApp.getState().edit(tabId, (m) => ({ ...m, annotations: [...m.annotations, ...copies] }));
   useApp.getState().updateTab(tabId, { selection: copies.map((c) => c.id) });
 }

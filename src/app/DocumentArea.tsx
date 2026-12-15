@@ -4,6 +4,8 @@ import { useT } from "../i18n";
 import { useApp } from "../state/store";
 import type { Tab } from "../state/types";
 import { Button, cx, IconButton, Spinner } from "../components/ui";
+import { openOcr } from "../features/ocr/open";
+import { PasswordField } from "../features/security/SecurityDialogs";
 import { discardTab, retryTab, submitPassword } from "../features/system/documents";
 import { shortcutLabel } from "../features/system/shortcuts";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -31,24 +33,7 @@ function PasswordPrompt({ tab }: { tab: Tab }) {
           <h2 className="text-[15px] font-semibold">{t("password.title")}</h2>
         </div>
         <p className="mb-4 text-[var(--text-muted)]">{t("password.message", { name: tab.title })}</p>
-        <label className="mb-1 block font-medium" htmlFor={`pw-${tab.id}`}>
-          {t("password.label")}
-        </label>
-        <input
-          id={`pw-${tab.id}`}
-          type="password"
-          autoFocus
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          aria-invalid={tab.passwordRetry || undefined}
-          aria-describedby={tab.passwordRetry ? `pw-err-${tab.id}` : undefined}
-          className="h-9 w-full rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-2.5"
-        />
-        {tab.passwordRetry && (
-          <p id={`pw-err-${tab.id}`} role="alert" className="mt-2 text-red-600 dark:text-red-400">
-            {t("password.wrong")}
-          </p>
-        )}
+        <PasswordField label={t("password.label")} value={password} onChange={setPassword} error={tab.passwordRetry ? t("password.wrong") : null} autoFocus />
         <div className="mt-5 flex justify-end gap-2">
           <Button onClick={() => void discardTab(tab.id)}>{t("password.cancel")}</Button>
           <Button type="submit" variant="primary" disabled={!password || busy}>
@@ -163,6 +148,12 @@ function SearchBar({ tab }: { tab: Tab }) {
         <X size={16} />
       </IconButton>
     </div>
+    {!search.running && search.query.trim() !== "" && search.matches.length === 0 && search.withoutText > 0 && (
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--panel-border)] bg-[var(--panel-bg)] py-1.5 pr-1.5 pl-3 text-[12px] text-[var(--text-muted)] shadow-lg">
+        <span>{t("ocr.searchHint", { n: search.withoutText })}</span>
+        <Button onClick={openOcr}>{t("ocr.menu")}</Button>
+      </div>
+    )}
     {search.showResults && search.matches.length > 0 && (
         <ErrorBoundary>
           <SearchResults />

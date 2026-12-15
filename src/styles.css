@@ -352,6 +352,16 @@ select,
   background: #fff;
 }
 
+.form-layer :is(input, select, textarea, button):disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+/* Champ obligatoire encore vide */
+.form-layer .form-missing:not(:focus) {
+  box-shadow: inset 0 0 0 1px #dc2626;
+}
+
 .form-layer textarea {
   resize: none;
   padding-top: 1px;
@@ -367,6 +377,13 @@ select,
 
 .form-layer .form-check.radio {
   border-radius: 9999px;
+}
+
+.form-layer .radio-dot {
+  width: 52%;
+  height: 52%;
+  border-radius: 9999px;
+  background: currentColor;
 }
 
 /* Miniatures */

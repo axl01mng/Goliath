@@ -5,6 +5,7 @@
 import { normalizeRotation, rotatedSize } from "../../lib/geometry";
 import { uid } from "../../lib/id";
 import type { Annotation, DocModel, PageModel, Rotation, ViewBox } from "../../state/types";
+import { detachedField } from "../forms/fields";
 
 /** Format A4 en points, utilisé pour une page vierge sans voisine. */
 export const A4: [number, number] = [595.28, 841.89];
@@ -100,7 +101,8 @@ export function duplicatePages(model: DocModel, ids: Iterable<string>): { model:
 }
 
 function cloneAnnotation(a: Annotation, pageId: string): Annotation {
-  return { ...structuredClone(a), id: uid("a"), pageId };
+  // Un champ de formulaire copié n'est plus lié au champ du fichier.
+  return { ...structuredClone(a.type === "field" ? detachedField(a) : a), id: uid("a"), pageId };
 }
 
 /**

@@ -9,6 +9,7 @@
  * gauche, axe Y vers le bas, avec la rotation intrinsèque de la page (/Rotate) déjà appliquée.
  * C'est ce que l'utilisateur voit quand la rotation ajoutée par Goliath vaut 0.
  */
+import type { PdfSecurity } from "../features/security/security";
 
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -43,6 +44,29 @@ export interface PageModel {
   view: ViewBox;
   /** Rotation ajoutée par l'utilisateur. */
   rotation: Rotation;
+  /** Texte reconnu sur l'image de la page : invisible, il sera ajouté au fichier enregistré. */
+  ocr?: OcrText;
+}
+
+/** Mot reconnu : texte, distance depuis le début de la ligne et longueur, en points. */
+export type OcrWord = [text: string, at: number, length: number];
+
+/** Ligne de texte reconnue. */
+export interface OcrLine {
+  /** Début de la ligne de base, dans l'espace de base de la page. */
+  x: number;
+  y: number;
+  /** Sens de lecture dans l'espace de base, en radians (0 : vers la droite, π/2 : vers le bas). */
+  a: number;
+  /** Taille du texte, en points. */
+  s: number;
+  words: OcrWord[];
+}
+
+export interface OcrText {
+  /** Langues utilisées (codes du moteur : « fra », « eng », « fra+eng »). */
+  lang: string;
+  lines: OcrLine[];
 }
 
 export type FontFamily = "helvetica" | "times" | "courier";
@@ -224,6 +248,56 @@ export interface CaretAnnotation extends AnnotationBase {
   color: string;
 }
 
+/**
+ * Marque de caviardage : zone dont le contenu sera supprimé quand l'utilisateur appliquera le
+ * caviardage (une copie du document est alors créée). Tant qu'elle n'est pas appliquée, rien
+ * n'est retiré : elle s'affiche avec un contour, jamais comme un cache opaque.
+ */
+export interface RedactAnnotation extends AnnotationBase {
+  type: "redact";
+  rects: Rect[];
+  /** Couleur du cache une fois le caviardage appliqué. */
+  color: string;
+  /** Texte écrit dans le cache. */
+  label?: string;
+}
+
+export type FieldKind = "text" | "checkbox" | "radio" | "combo" | "list";
+
+/**
+ * Champ de formulaire créé dans Goliath, ou repris dans le fichier pour être modifié. Il devient
+ * un vrai champ AcroForm à l'enregistrement. Sa valeur est dans `DocModel.formValues`, par nom.
+ */
+export interface FieldAnnotation extends AnnotationBase {
+  type: "field";
+  kind: FieldKind;
+  /** Boîte non pivotée ; `rotation` la fait tourner autour de son centre. */
+  rect: Rect;
+  rotation: Rotation;
+  /** Nom complet. Les boutons radio d'un même groupe portent le même nom. */
+  name: string;
+  /** Description : info-bulle, lue par les lecteurs d'écran. */
+  tooltip?: string;
+  required?: boolean;
+  readOnly?: boolean;
+  multiline?: boolean;
+  maxLen?: number;
+  size: number;
+  align: TextAlign;
+  color: string;
+  /** Choix proposés (listes), et leur valeur d'export quand elle diffère du libellé affiché. */
+  options: string[];
+  optionValues?: Record<string, string>;
+  /** Valeur d'une case cochée ou d'un bouton radio. */
+  onValue?: string;
+  border: string | null;
+  background: string | null;
+  /** Valeur dans le fichier, pour un champ repris. */
+  initial?: FormValue;
+  /** Champ repris dans le fichier : référence du widget et état d'origine. */
+  adopted?: { ref: string; state: string };
+}
+
 export type Annotation =
   | MarkupAnnotation
   | InkAnnotation
@@ -236,7 +310,9 @@ export type Annotation =
   | MeasureAnnotation
   | StampAnnotation
   | MarkAnnotation
-  | CaretAnnotation;
+  | CaretAnnotation
+  | RedactAnnotation
+  | FieldAnnotation;
 
 export type AnnotationType = Annotation["type"];
 
@@ -247,6 +323,16 @@ export interface DocModel {
   pages: PageModel[];
   annotations: Annotation[];
   formValues: Record<string, FormValue>;
+  /**
+   * Champs du fichier d'origine repris dans le calque (références PDF.js, ex. « 12R »). Ceux qui
+   * n'ont plus d'annotation ont été supprimés.
+   */
+  takenFields?: string[];
+  /**
+   * Protection appliquée à l'enregistrement (celle du fichier, ou une nouvelle). Null ou absente :
+   * document ordinaire. Contient la clé : à n'écrire sur le disque que dans une session chiffrée.
+   */
+  security?: PdfSecurity | null;
 }
 
 export interface ImageAsset {
@@ -290,8 +376,10 @@ export interface Tab {
   lastEdit?: { key: string; at: number };
   /** Le fichier sur disque est en lecture seule. */
   readOnly: boolean;
-  /** PDF chiffré : la lecture est possible, l'enregistrement des modifications non. */
-  encrypted: boolean;
+  /** Modification interdite : document limité par son auteur, ou protection non prise en charge. */
+  locked: boolean;
+  /** Autorisations en vigueur (entier /P), ou null si rien n'est limité. */
+  restrictions: number | null;
   /** Chemin pour lequel la copie de secours a déjà été faite. */
   backupFor: string | null;
   view: ViewState;
@@ -343,7 +431,14 @@ export type Tool =
   | "eraser"
   | "measureDistance"
   | "measurePerimeter"
-  | "measureArea";
+  | "measureArea"
+  | "redact"
+  | "formEdit"
+  | "formText"
+  | "formCheck"
+  | "formRadio"
+  | "formCombo"
+  | "formList";
 
 export interface ToolStyle {
   color: string;
@@ -359,6 +454,8 @@ export interface ToolStyle {
   /** Tampon : modèle choisi et libellé du tampon personnalisé. */
   stampPreset?: string;
   stampLabel?: string;
+  /** Caviardage : texte écrit dans le cache. */
+  label?: string;
   /** Mesures : échelle du plan (partagée par les trois outils de mesure). */
   scale?: MeasureScale;
 }

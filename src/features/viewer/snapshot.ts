@@ -50,10 +50,11 @@ export async function snapshotRegion(tabId: string, pageIndex: number, region: R
   let blob: Blob;
   try {
     const annotations = tab.model.annotations.filter((a) => a.pageId === page.id);
-    const edited = !tab.encrypted && (annotations.length > 0 || Object.keys(tab.model.formValues).length > 0 || page.kind === "blank");
+    // Protection non prise en charge : le fichier ne peut pas être réécrit, on l'affiche tel quel.
+    const edited = !(tab.locked && tab.restrictions === null) && (annotations.length > 0 || Object.keys(tab.model.formValues).length > 0 || !!tab.model.takenFields?.length || page.kind === "blank");
     if (edited) {
-      const model: DocModel = { pages: [page], annotations, formValues: tab.model.formValues };
-      const { bytes } = await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false }));
+      const model: DocModel = { ...tab.model, pages: [page], annotations };
+      const { bytes } = await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false, redactMarks: "cover", plain: true }));
       const pdf = await loadPdf(bytes);
       try {
         const flat = await pdf.getPage(1);

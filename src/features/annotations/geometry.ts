@@ -35,6 +35,7 @@ export function annotationBounds(a: Annotation): Rect {
     case "highlight":
     case "underline":
     case "strikeout":
+    case "redact":
       return unionRects(a.rects) ?? { x: 0, y: 0, w: 0, h: 0 };
     case "ink":
       return inflate(pointsRect(a.paths.flat()), a.width / 2);
@@ -60,6 +61,7 @@ export function annotationBounds(a: Annotation): Rect {
     case "mark":
       return inflate(a.rect, a.width);
     case "stamp":
+    case "field":
       return rotatedBounds(a.rect, a.rotation);
     case "text": {
       const box = rotatedBounds(a.rect, a.rotation);
@@ -102,6 +104,7 @@ export function hitTest(a: Annotation, p: Point, tolerance = 4): boolean {
     case "highlight":
     case "underline":
     case "strikeout":
+    case "redact":
       return a.rects.some((r) => rectContains(r, p, tolerance / 2));
     case "ink":
       return a.paths.some((path) =>
@@ -148,6 +151,7 @@ export function translateAnnotation<T extends Annotation>(a: T, dx: number, dy: 
     case "highlight":
     case "underline":
     case "strikeout":
+    case "redact":
       return { ...a, rects: a.rects.map((r) => moveRect(r, dx, dy)) };
     case "ink":
       return { ...a, paths: a.paths.map((path) => path.map((p) => movePoint(p, dx, dy))) };
@@ -169,13 +173,15 @@ export function translateAnnotation<T extends Annotation>(a: T, dx: number, dy: 
     case "image":
     case "stamp":
     case "mark":
+    case "field":
       return { ...a, rect: moveRect(a.rect, dx, dy) };
   }
 }
 
 /** Les annotations dont on peut modifier la taille avec des poignées. */
 export function isResizable(a: Annotation): boolean {
-  return ["rect", "ellipse", "text", "image", "ink", "stamp", "mark", "polygon", "polyline", "cloud"].includes(a.type);
+  if (a.type === "redact") return a.rects.length === 1;
+  return ["rect", "ellipse", "text", "image", "ink", "stamp", "mark", "polygon", "polyline", "cloud", "field"].includes(a.type);
 }
 
 /** Sommets déplaçables individuellement (poignées rondes). */
@@ -291,7 +297,10 @@ export function scaleToRect<T extends Annotation>(a: T, from: Rect, to: Rect): T
     case "image":
     case "stamp":
     case "mark":
+    case "field":
       return { ...a, rect: to };
+    case "redact":
+      return { ...a, rects: [to] };
     default:
       return a;
   }
@@ -306,7 +315,10 @@ export function editableRect(a: Annotation): Rect | null {
     case "image":
     case "stamp":
     case "mark":
+    case "field":
       return a.rect;
+    case "redact":
+      return a.rects.length === 1 ? a.rects[0] : null;
     case "ink":
       return pointsRect(a.paths.flat());
     case "polygon":

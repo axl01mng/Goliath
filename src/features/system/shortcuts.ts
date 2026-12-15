@@ -7,6 +7,7 @@ import { isMac } from "../../lib/platform";
 import { usePrefs } from "../../state/prefs";
 import { activeTab, useApp } from "../../state/store";
 import { duplicateSelection, nudgeSelection } from "../annotations/actions";
+import { useCompare } from "../compare/session";
 import { isTextInput, runCommand } from "./commands";
 
 export type ShortcutGroup = "files" | "edit" | "view" | "tools" | "pages" | "window";
@@ -189,6 +190,11 @@ export function handleKeyDown(e: KeyboardEvent) {
   const typing = isTextInput(target) || target instanceof HTMLSelectElement;
   const app = useApp.getState();
   const dialogOpen = app.dialog !== null;
+  // La comparaison gère ses propres touches ; le document caché dessous ne doit rien recevoir.
+  if (useCompare.getState().session && !dialogOpen) {
+    if (isBrowserAccelerator(e)) e.preventDefault();
+    return;
+  }
 
   for (const { shortcut, combo } of parsed) {
     if (!matches(combo, e)) continue;

@@ -3,8 +3,9 @@
  */
 import { t } from "../../i18n";
 import { basename, stripPdfExtension } from "../../lib/bytes";
-import { getTextContent } from "../../state/registry";
+import { getPageText } from "../../state/registry";
 import { getTab, toast, useApp } from "../../state/store";
+import { ocrAction } from "../ocr/open";
 import { backend } from "../system/backend";
 
 export interface TextItemLike {
@@ -32,7 +33,7 @@ export async function pageText(tabId: string, pageIndex: number): Promise<string
   const page = getTab(tabId)?.model.pages[pageIndex];
   if (!page || page.kind !== "pdf" || !page.source) return "";
   try {
-    const content = await getTextContent(tabId, page.source, page.index);
+    const content = await getPageText(tabId, page);
     return joinTextItems(content.items as TextItemLike[]);
   } catch {
     return "";
@@ -51,7 +52,7 @@ export async function saveAsText(tabId: string) {
     useApp.getState().dismissToast(progress);
     const text = parts.join("\n\n\f");
     if (!text.replace(/\f/g, "").trim()) {
-      toast("info", t("textExport.empty"));
+      toast("info", t("textExport.empty"), ocrAction());
       return;
     }
     // UTF-8 avec BOM et fins de ligne Windows : lisible par tous les éditeurs.

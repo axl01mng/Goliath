@@ -46,28 +46,29 @@ export async function printTab(tabId: string, options: PrintOptions = DEFAULT_PR
   clearPrintRoot(root);
   try {
     let bytes: Uint8Array;
-    if (tab.encrypted) {
-      // Document chiffré : impossible à réécrire, on imprime le fichier tel quel.
+    // Protection non prise en charge : impossible à réécrire, on imprime le fichier tel quel.
+    const asIs = tab.locked && tab.restrictions === null;
+    if (asIs) {
       bytes = allSources(tabId)[0].bytes;
     } else {
       const pages = indices.map((i) => tab.model.pages[i]);
       const ids = new Set(pages.map((p) => p.id));
+      // Les champs de formulaire font partie du document.
       const model: DocModel = {
+        ...tab.model,
         pages,
-        annotations: options.content === "document" ? [] : tab.model.annotations.filter((a) => ids.has(a.pageId)),
-        formValues: tab.model.formValues,
+        annotations: tab.model.annotations.filter((a) => ids.has(a.pageId) && (options.content === "all" || a.type === "field")),
       };
-      bytes = (await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false }))).bytes;
+      bytes = (await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false, redactMarks: "cover", plain: true }))).bytes;
     }
     const pdf = await loadPdf(bytes);
     try {
-      // Document chiffré : les pages choisies sont prises dans le fichier d'origine.
-      const numbers = tab.encrypted ? indices.map((i) => tab.model.pages[i].index + 1) : indices.map((_, i) => i + 1);
+      const numbers = asIs ? indices.map((i) => tab.model.pages[i].index + 1) : indices.map((_, i) => i + 1);
       for (let n = 0; n < numbers.length; n++) {
         if (cancelled) return;
         const i = n + 1;
         const page = await pdf.getPage(numbers[n]);
-        const extra = tab.encrypted ? tab.model.pages[indices[n]].rotation : 0;
+        const extra = asIs ? tab.model.pages[indices[n]].rotation : 0;
         const viewport = page.getViewport({ scale: PRINT_DPI / 72, rotation: (page.rotate + extra) % 360 });
         const canvas = document.createElement("canvas");
         canvas.width = Math.floor(viewport.width);

@@ -8,10 +8,13 @@ import { usePrefs } from "../../state/prefs";
 import { addAsset, disposeResources, resources } from "../../state/registry";
 import { getTab, isDirty, toast, useApp } from "../../state/store";
 import type { Annotation, DocModel, PageModel, Tab, TabError, ViewState } from "../../state/types";
-import { stripEdits } from "../export/client";
+import { decryptDocument, stripEdits } from "../export/client";
 import { GOLIATH_ATTACHMENT, type ImportedEdits } from "../export/goliathData";
 import { blankModel, untitledTitle, type NewDocumentOptions } from "../pages/newDocument";
 import { pagesFromSource, type SourcePageInfo } from "../pages/pageOps";
+import { accessFor } from "../security/access";
+import { mayBeEncrypted } from "../security/detect";
+import { allows, type PdfSecurity } from "../security/security";
 import { PdfInvalidError, PdfPasswordError, isEncrypted, loadPdf, type PDFDocumentProxy } from "../viewer/pdfjs";
 import { backend, BackendError } from "./backend";
 
@@ -40,7 +43,8 @@ export function createTab(init: Partial<Tab> & { id?: string; title: string }): 
     future: [],
     savedModel: null,
     readOnly: false,
-    encrypted: false,
+    locked: false,
+    restrictions: null,
     backupFor: null,
     view: initialView(),
     selection: [],
@@ -51,13 +55,33 @@ export function createTab(init: Partial<Tab> & { id?: string; title: string }): 
   };
 }
 
-/** Octets en attente d'un mot de passe, par onglet. */
-const pendingPasswords = new Map<string, { bytes: Uint8Array; path: string | null }>();
+interface PasswordWait {
+  submit(password: string): Promise<void>;
+  /** Le travail récupéré reste sur le disque si l'utilisateur renonce à saisir le mot de passe. */
+  keepSession?: boolean;
+}
+
+/** Onglets en attente d'un mot de passe. */
+const pendingPasswords = new Map<string, PasswordWait>();
+
+/** Affiche la demande de mot de passe dans l'onglet. */
+export function waitForPassword(tabId: string, retry: boolean, wait: PasswordWait) {
+  pendingPasswords.set(tabId, wait);
+  useApp.getState().updateTab(tabId, { status: "password", passwordRetry: retry });
+}
+
+/** Mot de passe, ou protection déjà connue (copie que Goliath vient d'écrire). */
+export type Opener = string | { known: PdfSecurity };
 
 export interface LoadedSource {
   pdf: PDFDocumentProxy;
+  /** Contenu du document ; déchiffré si le fichier est protégé. */
   bytes: Uint8Array;
-  encrypted: boolean;
+  security: PdfSecurity | null;
+  /** Ouvert avec tous les droits. */
+  owner: boolean;
+  /** Protection que Goliath ne sait pas reproduire : lecture seule. */
+  unsupported: boolean;
   edits: ImportedEdits | null;
   pages: SourcePageInfo[];
 }
@@ -85,15 +109,34 @@ async function hasGoliathEdits(pdf: PDFDocumentProxy): Promise<boolean> {
   }
 }
 
+/** Déchiffre un fichier protégé, en mémoire. Null : fichier ordinaire, ou protection inconnue. */
+async function decrypt(bytes: Uint8Array, opener?: Opener) {
+  if (!mayBeEncrypted(bytes)) return null;
+  const password = typeof opener === "string" ? opener : undefined;
+  const known = typeof opener === "object" ? opener.known : undefined;
+  let result;
+  try {
+    result = await decryptDocument(bytes, password, known);
+  } catch (err) {
+    // Fichier que pdf-lib n'arrive pas à relire : PDF.js, plus tolérant, pourra peut-être l'afficher.
+    console.warn("Déchiffrement impossible", err);
+    return null;
+  }
+  if (result.status === "password") throw new PdfPasswordError(result.incorrect);
+  return result.status === "ok" ? result : null;
+}
+
 /**
  * Charge un PDF pour l'affichage. Si le fichier contient des annotations modifiables créées par
  * Goliath, elles sont retirées du PDF affiché et renvoyées pour être recréées dans le calque.
  */
-export async function loadSource(bytes: Uint8Array, password?: string): Promise<LoadedSource> {
-  let pdf = await loadPdf(bytes, password);
-  const encrypted = await isEncrypted(pdf);
+export async function loadSource(file: Uint8Array, opener?: Opener): Promise<LoadedSource> {
+  const opened = await decrypt(file, opener);
+  let bytes = opened?.bytes ?? file;
+  let pdf = await loadPdf(bytes, opened || typeof opener !== "string" ? undefined : opener);
+  const unsupported = !opened && (await isEncrypted(pdf));
   let edits: ImportedEdits | null = null;
-  if (!encrypted && (await hasGoliathEdits(pdf))) {
+  if (!unsupported && (await hasGoliathEdits(pdf))) {
     try {
       const stripped = await stripEdits(bytes);
       if (stripped) {
@@ -108,7 +151,7 @@ export async function loadSource(bytes: Uint8Array, password?: string): Promise<
     }
   }
   const pages = await readPageInfos(pdf);
-  return { pdf, bytes, encrypted, edits, pages };
+  return { pdf, bytes, security: opened?.security ?? null, owner: opened?.owner ?? true, unsupported, edits, pages };
 }
 
 /** Recrée les annotations importées sur les pages du modèle. */
@@ -161,15 +204,14 @@ export function errorFor(err: unknown, name: string): TabError {
 }
 
 /** Termine le chargement d'un onglet à partir des octets du fichier. */
-async function finishLoading(tabId: string, bytes: Uint8Array, path: string | null, password?: string) {
+async function finishLoading(tabId: string, bytes: Uint8Array, path: string | null, opener?: Opener): Promise<void> {
   const name = path ? basename(path) : getTab(tabId)?.title ?? "";
   let loaded: LoadedSource;
   try {
-    loaded = await loadSource(bytes, password);
+    loaded = await loadSource(bytes, opener);
   } catch (err) {
     if (err instanceof PdfPasswordError) {
-      pendingPasswords.set(tabId, { bytes, path });
-      useApp.getState().updateTab(tabId, { status: "password", passwordRetry: err.incorrect });
+      waitForPassword(tabId, err.incorrect, { submit: (password) => finishLoading(tabId, bytes, path, password) });
       return;
     }
     useApp.getState().updateTab(tabId, { status: "error", error: errorFor(err, name) });
@@ -183,9 +225,11 @@ async function finishLoading(tabId: string, bytes: Uint8Array, path: string | nu
   const res = resources(tabId);
   res.sources.set(BASE_KEY, { key: BASE_KEY, name, bytes: loaded.bytes, pdf: loaded.pdf });
   res.baseKey = BASE_KEY;
+  if (loaded.security) res.vault = loaded.security;
   const pages = pagesFromSource(BASE_KEY, loaded.pages);
   const annotations = loaded.edits ? importEdits(tabId, loaded.edits, pages) : [];
-  const model: DocModel = { pages, annotations, formValues: {} };
+  const model: DocModel = { pages, annotations, formValues: {}, ...(loaded.security ? { security: loaded.security } : {}) };
+  const access = loaded.unsupported ? { locked: true, restrictions: null } : accessFor(loaded.security, loaded.owner);
 
   let readOnly = false;
   if (path) {
@@ -208,16 +252,22 @@ async function finishLoading(tabId: string, bytes: Uint8Array, path: string | nu
     past: [],
     future: [],
     readOnly,
-    encrypted: loaded.encrypted,
+    ...access,
     backupFor: null,
     hasForms: !!fields && fields.size > 0,
     hasOutline: !!outline && outline.length > 0,
   });
-  if (loaded.encrypted) toast("info", t("save.encrypted"));
+  if (loaded.unsupported) toast("info", t("save.encrypted"));
+  else if (access.locked) {
+    toast("info", t(allows(access.restrictions!, "fill") ? "security.restrictedFill" : "security.restricted"), {
+      timeout: 8000,
+      action: { label: t("security.unlock"), run: () => useApp.getState().openDialog({ type: "unlock", tabId }) },
+    });
+  }
 }
 
 /** Ouvre un fichier PDF dans un nouvel onglet (ou active l'onglet qui l'affiche déjà). */
-export async function openPath(path: string): Promise<void> {
+export async function openPath(path: string, opener?: Opener): Promise<void> {
   const app = useApp.getState();
   const existing = app.tabs.find((tab) => tab.filePath && samePath(tab.filePath, path));
   if (existing) {
@@ -228,7 +278,7 @@ export async function openPath(path: string): Promise<void> {
   app.addTab(tab);
   try {
     const bytes = await backend.readPdf(path);
-    await finishLoading(tab.id, bytes, path);
+    await finishLoading(tab.id, bytes, path, opener);
   } catch (err) {
     useApp.getState().updateTab(tab.id, { status: "error", error: errorFor(err, basename(path)) });
   }
@@ -272,7 +322,7 @@ export async function submitPassword(tabId: string, password: string) {
   const pending = pendingPasswords.get(tabId);
   if (!pending) return;
   useApp.getState().updateTab(tabId, { status: "loading" });
-  await finishLoading(tabId, pending.bytes, pending.path, password);
+  await pending.submit(password);
 }
 
 export async function retryTab(tabId: string) {
@@ -287,16 +337,17 @@ export async function retryTab(tabId: string) {
   }
 }
 
-function samePath(a: string, b: string) {
+export function samePath(a: string, b: string) {
   const norm = (p: string) => p.replace(/\\/g, "/");
   return /Mac|Win/.test(navigator.userAgent) ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 }
 
 /** Libère un onglet sans confirmation. */
 export async function discardTab(tabId: string) {
+  const keep = pendingPasswords.get(tabId)?.keepSession;
   pendingPasswords.delete(tabId);
   useApp.getState().removeTab(tabId);
-  await backend.autosave.remove(tabId).catch(() => undefined);
+  await (keep ? backend.autosave.release(tabId) : backend.autosave.remove(tabId)).catch(() => undefined);
   await disposeResources(tabId);
 }
 

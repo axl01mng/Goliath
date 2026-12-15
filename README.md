@@ -23,6 +23,7 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - [Données de l'application](#données-de-lapplication)
 - [Organisation du code](#organisation-du-code)
 - [Limites connues](#limites-connues)
+- [Composants tiers](#composants-tiers)
 
 ## Fonctionnalités
 
@@ -82,11 +83,47 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   caractères voulus (sinon, caractère par caractère, dans la police standard choisie). Le reste de
   la ligne ne bouge pas. Si aucun texte ne peut être retiré (page numérisée, police non prise en
   charge), le nouveau texte est posé sur un cache de la couleur du fond, et un message le signale.
-- Remplissage des formulaires (AcroForm), et marques pour les formulaires papier (coche, croix,
-  point).
+- Marques pour les formulaires papier (coche, croix, point).
 - Pages : réordonner (glisser-déposer), pivoter, supprimer, dupliquer, insérer une page blanche.
 - Fusion de plusieurs PDF, découpage, extraction de pages.
 - Annuler / rétablir : Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Maj+Z sur macOS).
+
+**Documents numérisés (OCR)**
+- Outils > Reconnaître le texte (OCR)… rend le texte d'une numérisation sélectionnable, copiable
+  et trouvable par la recherche, dans Goliath comme dans les autres lecteurs. L'aspect des pages
+  ne change pas : le texte reconnu est ajouté au fichier en texte invisible, par-dessus l'image.
+- Français, anglais, ou les deux. Les pages couchées, à l'envers ou légèrement de travers sont
+  lues aussi.
+- Goliath repère lui-même les pages sans texte ; on peut aussi choisir les pages à traiter. Sur
+  une page qui contient déjà du texte, celui-ci n'est pas doublé.
+- La reconnaissance se fait sur l'ordinateur, avec le moteur Tesseract et des données de langue
+  fournis dans l'application. Aucune page n'est envoyée sur Internet.
+
+**Formulaires**
+- Remplissage des formulaires PDF (AcroForm).
+- Création et modification des champs : texte, case à cocher, bouton radio, liste déroulante,
+  liste à choix. Pour chacun : nom, description, caractère obligatoire ou en lecture seule, choix
+  proposés… Les champs d'un formulaire existant se modifient de la même façon.
+
+**Caviardage**
+- On marque des zones à la main, ou Goliath les trouve : mots ou expressions, adresses e-mail,
+  numéros de téléphone, IBAN, cartes bancaires, numéros de sécurité sociale, dates.
+- Le texte, les images et les dessins des zones marquées sont **réellement supprimés**, pas
+  seulement recouverts. Goliath travaille sur une copie : l'original n'est pas modifié.
+- Un bilan signale les endroits du document où un texte caviardé apparaît encore.
+
+**Comparaison de deux documents**
+- Les deux versions s'affichent côte à côte. Le texte est comparé mot à mot (ajouts,
+  suppressions, modifications, déplacements), puis l'image des pages.
+- On passe d'une différence à l'autre, on filtre par type, et la liste s'enregistre dans un
+  fichier texte.
+
+**Protection par mot de passe**
+- Mot de passe d'ouverture, et mot de passe des autorisations pour limiter l'impression, la copie
+  ou la modification. Chiffrement AES 256 bits.
+- Les documents déjà protégés s'ouvrent avec leur mot de passe, se modifient si l'auteur le
+  permet, et gardent leur protection à l'enregistrement. La protection peut être changée ou
+  retirée.
 
 **Enregistrement**
 - Ctrl+S remplace le fichier d'origine ; une copie de secours de l'original est faite avant la
@@ -130,6 +167,14 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   se connecte pas à cette adresse.
 - La lecture à voix haute n'utilise que les voix installées sur l'ordinateur ; le texte n'est
   envoyé à aucun service de synthèse vocale.
+- La reconnaissance de texte n'utilise que des fichiers fournis avec l'application. Par défaut, le
+  moteur télécharge les siens : `scripts/copy-assets.mjs` retire ces adresses de la copie intégrée
+  à Goliath, et la construction échoue s'il en reste une.
+- La sauvegarde automatique d'un document protégé est elle aussi chiffrée, avec la clé du
+  document. Les mots de passe ne sont jamais écrits sur le disque.
+- La **copie de secours** de l'original, faite avant la première modification, reste telle que
+  l'original : si l'on protège ou caviarde un document, cette copie ne l'est pas. Elle est
+  supprimée au bout de 30 jours (voir [Données de l'application](#données-de-lapplication)).
 
 ## Prérequis
 
@@ -229,7 +274,9 @@ npm run test:rust   # cargo test sur l'espace de travail Rust
 
 - **Vitest** couvre notamment l'export (fusion du calque d'édition avec pdf-lib, aplatissement,
   formulaires, aller-retour des annotations modifiables) et la gestion des pages (réordonner,
-  pivoter, dupliquer, supprimer, insérer, fusionner, découper, extraire, intervalles de pages).
+  pivoter, dupliquer, supprimer, insérer, fusionner, découper, extraire, intervalles de pages),
+  le caviardage (le contenu supprimé ne doit plus se trouver nulle part dans le fichier), la
+  comparaison, la création de champs, le chiffrement et le placement du texte reconnu.
 - **Les tests Rust** se trouvent principalement dans `src-tauri/crates/goliath-core` : lecture
   et validation des PDF, écriture atomique, refus des fichiers en lecture seule, copies de
   secours, sauvegarde automatique (dont le refus des chemins qui sortent du dossier), fichiers
@@ -457,7 +504,7 @@ Contenu du dossier :
 
 ```
 ├── app-icon.svg                 source de l'icône
-├── scripts/                     icônes, ressources PDF.js, collecte des installateurs
+├── scripts/                     icônes, ressources PDF.js et OCR, collecte des installateurs
 ├── src/                         interface (React + TypeScript)
 │   ├── app/                     structure : onglets, barre d'outils, panneaux, dialogues
 │   ├── components/              composants d'interface communs (boutons, dialogues, menus)
@@ -466,7 +513,11 @@ Contenu du dossier :
 │   │   ├── annotations/         outils d'annotation, formes, tampons, mesures, images, signatures, surimpression
 │   │   ├── comments/            panneau Commentaires : liste, filtres, réponses, statuts
 │   │   ├── pages/               miniatures, pièces jointes, calques, opérations sur les pages, fusion, découpage
-│   │   ├── forms/               formulaires AcroForm
+│   │   ├── forms/               formulaires AcroForm : remplissage, création et modification des champs
+│   │   ├── ocr/                 reconnaissance de texte (Tesseract, dans un Web Worker)
+│   │   ├── redact/              caviardage : zones, recherche, bilan
+│   │   ├── compare/             comparaison de deux documents
+│   │   ├── security/            mots de passe, chiffrement et autorisations
 │   │   ├── export/              fusion du calque d'édition avec pdf-lib (Web Worker), impression
 │   │   └── system/              fichiers, menus, raccourcis, sauvegarde automatique, mises à jour
 │   ├── i18n/                    textes français et anglais
@@ -486,8 +537,8 @@ Contenu du dossier :
 ```
 
 Le document ouvert n'est jamais modifié en mémoire. Chaque onglet conserve un **modèle** :
-liste des pages, avec leur source et leur rotation, plus les annotations et les valeurs de
-formulaire. Les actions produisent un nouveau modèle, ce qui donne l'historique
+liste des pages, avec leur source, leur rotation et leur texte reconnu, plus les annotations et les
+valeurs de formulaire. Les actions produisent un nouveau modèle, ce qui donne l'historique
 annuler/rétablir. À l'enregistrement, un Web Worker reconstruit le PDF avec pdf-lib à partir des
 documents sources et de ce modèle. Le résultat est écrit par Rust de façon atomique : fichier
 temporaire, puis remplacement.
@@ -502,9 +553,23 @@ temporaire, puis remplacement.
   ajouté à la fin du contenu de la page, ce qui peut changer l'ordre de lecture pour les
   lecteurs d'écran. La copie de secours faite au premier enregistrement contient toujours
   l'original.
-- **Les PDF chiffrés** (protégés par mot de passe) s'ouvrent après saisie du mot de passe ; on
-  peut les lire et les imprimer, mais pas y enregistrer de modifications, car pdf-lib ne sait
-  pas les réécrire.
+- **Reconnaissance de texte** : elle vise les textes imprimés, pas l'écriture manuscrite, et une
+  erreur de lecture reste possible, surtout sur une numérisation floue. Seuls le français et
+  l'anglais sont fournis. « Modifier le texte existant » sur une page numérisée masque l'ancien
+  texte de l'image, sans l'effacer ; pour le supprimer, il faut le caviarder.
+- **Caviardage** : la recherche automatique peut manquer des informations, il faut relire le
+  document. Une page dont un élément ne peut pas être nettoyé avec certitude est convertie en
+  image.
+- **Mots de passe** : les autorisations (impression, copie…) sont respectées par la plupart des
+  lecteurs, mais rien ne les y oblige ; seul le mot de passe d'ouverture rend le contenu
+  illisible. Les protections par certificat ne sont pas prises en charge. Les fichiers protégés par Goliath demandent un lecteur qui connaît
+  l'AES 256 bits de PDF 2.0 ; le composant PDF intégré à Windows (utilisé par quelques
+  applications d'aperçu) ne sait pas les ouvrir.
+- **Comparaison** : sur les pages sans texte, seule l'image est comparée, à moins d'avoir d'abord
+  reconnu leur texte.
+- **Formulaires** : les champs d'un PDF inséré dans un autre document s'affichent, mais les valeurs
+  qu'on y saisit ne sont pas enregistrées. Les calculs et scripts des formulaires ne sont pas
+  exécutés.
 - **Les formulaires XFA** (formulaires dynamiques d'Adobe LiveCycle) ne sont pas pris en
   charge ; seuls les formulaires AcroForm le sont.
 - Les annotations d'autres logiciels sont affichées et conservées, mais seules celles créées
@@ -512,6 +577,18 @@ temporaire, puis remplacement.
 - Les miniatures montrent toujours tous les calques, même ceux masqués dans la page.
 - **Fonctions volontairement absentes.** Goliath fonctionne hors ligne : il n'offre ni partage en
   ligne, ni demande de signature électronique à distance, ni stockage dans le cloud, ni
-  conversion en ligne, ni assistant d'intelligence artificielle. Il ne fait pas non plus de
-  reconnaissance de caractères (OCR), de caviardage, de comparaison de documents, de création de
-  formulaires ni de chiffrement par mot de passe.
+  conversion en ligne, ni assistant d'intelligence artificielle.
+
+## Composants tiers
+
+Goliath repose notamment sur ces logiciels libres :
+
+| Composant | Rôle | Licence |
+| --- | --- | --- |
+| [Tauri](https://tauri.app) | application de bureau | MIT ou Apache 2.0 |
+| [React](https://react.dev) | interface | MIT |
+| [PDF.js](https://mozilla.github.io/pdf.js/) | affichage des PDF | Apache 2.0 |
+| [pdf-lib](https://pdf-lib.js.org) | écriture des PDF | MIT |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract), par [tesseract.js](https://github.com/naptha/tesseract.js) | reconnaissance de texte | Apache 2.0 |
+| [tessdata](https://github.com/naptha/tessdata) | données de langue (français, anglais) | MIT (paquet), Apache 2.0 (données d'origine) |
+| [noble-ciphers](https://github.com/paulmillr/noble-ciphers) et [noble-hashes](https://github.com/paulmillr/noble-hashes) | chiffrement | MIT |

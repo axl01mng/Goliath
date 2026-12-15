@@ -11,6 +11,8 @@ import { getTab, isDirty, useApp, type DialogState } from "../state/store";
 import { Button, Dialog, Logo } from "../components/ui";
 import { SignatureDialog } from "../features/annotations/SignatureDialog";
 import { ExtractDialog, MergeDialog, NewDocumentDialog, SplitDialog } from "../features/pages/PageDialogs";
+import { OcrDialog } from "../features/ocr/OcrDialog";
+import { ProtectDialog, UnlockDialog } from "../features/security/SecurityDialogs";
 import { restoreSession } from "../features/system/autosave";
 import { backend, type AppPaths } from "../features/system/backend";
 import { discardTab } from "../features/system/documents";
@@ -21,6 +23,8 @@ import { installUpdate } from "../features/system/updater";
 import { pdfjsVersion } from "../features/viewer/pdfjs";
 import { DocPropertiesDialog, OpenLinkDialog } from "../features/viewer/ViewerDialogs";
 import { PrintOptionsDialog } from "../features/export/PrintOptionsDialog";
+import { CompareDialog } from "../features/compare/CompareDialog";
+import { RedactApplyDialog, RedactResultDialog, RedactSearchDialog } from "../features/redact/RedactDialogs";
 import { localVoices } from "../features/viewer/readAloud";
 
 const close = () => useApp.getState().closeDialog();
@@ -585,5 +589,19 @@ export function DialogHost() {
       return <DocPropertiesDialog />;
     case "printOptions":
       return <PrintOptionsDialog />;
+    case "compare":
+      return <CompareDialog />;
+    case "redactSearch":
+      return <RedactSearchDialog />;
+    case "redactApply":
+      return <RedactApplyDialog />;
+    case "redactResult":
+      return <RedactResultDialog report={dialog.report} />;
+    case "ocr":
+      return <OcrDialog />;
+    case "protect":
+      return <ProtectDialog />;
+    case "unlock":
+      return <UnlockDialog tabId={dialog.tabId} />;
   }
 }

@@ -33,6 +33,9 @@ pub struct AppState {
     pub pending_files: Mutex<Vec<PathBuf>>,
     /// Sessions de sauvegarde automatique utilisées par une fenêtre ouverte : id -> fenêtre.
     pub claims: Mutex<HashMap<String, String>>,
+    /// Clés des sessions chiffrées (documents protégés) en cours de transfert vers une nouvelle
+    /// fenêtre. Gardées en mémoire, jamais écrites sur le disque.
+    pub session_keys: Mutex<HashMap<String, Vec<u8>>>,
     /// Vrai pendant une demande de fermeture de l'application.
     pub quitting: AtomicBool,
     pub language: Mutex<String>,
@@ -46,6 +49,7 @@ impl AppState {
             recent: Mutex::new(recent),
             pending_files: Mutex::new(Vec::new()),
             claims: Mutex::new(HashMap::new()),
+            session_keys: Mutex::new(HashMap::new()),
             quitting: AtomicBool::new(false),
             language: Mutex::new(language),
             paths,

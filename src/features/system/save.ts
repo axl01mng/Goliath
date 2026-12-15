@@ -58,7 +58,8 @@ function defaultDir(tab: Tab): string | null {
 export async function saveTab(tabId: string, saveAs = false): Promise<boolean> {
   const tab = getTab(tabId);
   if (!tab || tab.status !== "ready" || saving.has(tabId)) return false;
-  if (tab.encrypted) {
+  // Un document limité par son auteur reste enregistrable (champs remplis), avec sa protection.
+  if (tab.locked && tab.restrictions === null) {
     toast("error", t("save.encrypted"));
     return false;
   }
@@ -102,6 +103,14 @@ async function writeTab(tabId: string, path: string): Promise<boolean> {
     useApp.getState().dismissToast(progress);
     toast("success", t("save.saved", { name: info.name }));
     reportWarnings(warnings);
+    // Des zones marquées mais pas caviardées : leur contenu est toujours dans le fichier.
+    const pending = model.annotations.reduce((n, a) => n + (a.type === "redact" ? a.rects.length : 0), 0);
+    if (pending) {
+      toast("info", t("redact.pending", { n: pending }), {
+        timeout: 12000,
+        action: { label: t("redact.applyShort"), run: () => useApp.getState().openDialog({ type: "redactApply" }) },
+      });
+    }
     return true;
   } catch (err) {
     useApp.getState().dismissToast(progress);

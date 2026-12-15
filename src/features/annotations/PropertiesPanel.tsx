@@ -9,7 +9,9 @@ import { HIGHLIGHT_PALETTE, PALETTE } from "../../lib/color";
 import { usePrefs } from "../../state/prefs";
 import { setToolStyle, toolStyle, useApp } from "../../state/store";
 import type { Annotation, FontFamily, LengthUnit, MeasureScale, Tab, TextAlign, Tool, ToolStyle } from "../../state/types";
-import { Button, ColorPicker, cx, IconButton } from "../../components/ui";
+import { Button, ColorPicker, cx, IconButton, inputClass, PropertyRow as Row } from "../../components/ui";
+import { FieldProperties } from "../forms/FieldProperties";
+import { isField } from "../forms/fields";
 import { bringToFront, deleteSelection, duplicateSelection, updateAnnotations } from "./actions";
 import { annotationLabel } from "./labels";
 import { LENGTH_UNITS, sanitizeScale } from "./measure";
@@ -31,7 +33,11 @@ type Field =
   | "comment"
   | "stamp"
   | "scale"
-  | "matchFont";
+  | "matchFont"
+  | "label";
+
+/** Caches de caviardage : noir pur d'abord. */
+const COVER_PALETTE = ["#000000", "#ffffff", ...PALETTE.slice(2)];
 
 const TEXT_FIELDS: Field[] = ["font", "size", "color", "bold", "italic"];
 
@@ -62,6 +68,13 @@ const TOOL_FIELDS: Partial<Record<Tool, Field[]>> = {
   measureDistance: ["scale", "color", "width", "opacity"],
   measurePerimeter: ["scale", "color", "width", "opacity"],
   measureArea: ["scale", "color", "width", "opacity"],
+  redact: ["color", "label"],
+  formEdit: [],
+  formText: [],
+  formCheck: [],
+  formRadio: [],
+  formCombo: [],
+  formList: [],
 };
 
 function fieldsFor(a: Annotation): Field[] {
@@ -94,23 +107,14 @@ function fieldsFor(a: Annotation): Field[] {
       return ["color"];
     case "caret":
       return ["color", "comment"];
+    case "redact":
+      return ["color", "label"];
+    case "field":
+      return []; // panneau dédié : FieldProperties
   }
 }
 
-function Row({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor?: string }) {
-  return (
-    <div className="mb-4">
-      <label htmlFor={htmlFor} className="mb-1.5 block text-[11.5px] font-semibold tracking-wide text-[var(--text-muted)] uppercase">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
 type Values = Partial<ToolStyle> & { align?: TextAlign; background?: string | null; noteText?: string; comment?: string; matchFont?: boolean };
-
-const inputClass = "h-8 rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1.5";
 
 function ScaleEditor({ scale, onChange }: { scale: MeasureScale; onChange: (scale: MeasureScale) => void }) {
   const t = useT();
@@ -187,7 +191,7 @@ function Editor({ fields, values, onChange, highlight }: { fields: Field[]; valu
     <>
       {has("color") && (
         <Row label={t("props.color")}>
-          <ColorPicker label={t("props.color")} value={values.color ?? null} colors={highlight ? HIGHLIGHT_PALETTE : PALETTE} onChange={(c) => c && onChange({ color: c }, "color")} />
+          <ColorPicker label={t("props.color")} value={values.color ?? null} colors={highlight ? HIGHLIGHT_PALETTE : has("label") ? COVER_PALETTE : PALETTE} onChange={(c) => c && onChange({ color: c }, "color")} />
         </Row>
       )}
       {has("fill") && (
@@ -219,6 +223,19 @@ function Editor({ fields, values, onChange, highlight }: { fields: Field[]; valu
             allowNone
             noneLabel={t("props.transparent")}
             onChange={(c) => onChange({ background: c }, "background")}
+          />
+        </Row>
+      )}
+      {has("label") && (
+        <Row label={t("props.redactLabel")} htmlFor="prop-label">
+          <input
+            id="prop-label"
+            value={values.label ?? ""}
+            maxLength={40}
+            placeholder={t("props.redactLabelPlaceholder")}
+            onKeyDown={(e) => e.stopPropagation()}
+            onChange={(e) => onChange({ label: e.target.value }, "label")}
+            className={cx(inputClass, "w-full px-2")}
           />
         </Row>
       )}
@@ -343,6 +360,7 @@ function valuesOf(a: Annotation): Values {
   else v.comment = a.comment ?? "";
   if (a.type === "stamp") Object.assign(v, { stampPreset: a.preset, stampLabel: a.label });
   if (a.type === "measure") v.scale = a.scale;
+  if (a.type === "redact") v.label = a.label ?? "";
   return v;
 }
 
@@ -400,6 +418,13 @@ const TOOL_NOTES: Partial<Record<Tool, MessageKey>> = {
   measurePerimeter: "tool.hint.poly",
   measureArea: "tool.hint.poly",
   measureDistance: "tool.hint.measureDistance",
+  redact: "tool.hint.redact",
+  formEdit: "form.note",
+  formText: "form.note",
+  formCheck: "form.note",
+  formRadio: "form.note",
+  formCombo: "form.note",
+  formList: "form.note",
 };
 
 export function PropertiesPanel({ tab }: { tab: Tab }) {
@@ -407,10 +432,12 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
   const tool = useApp((s) => s.tool);
   usePrefs((s) => s.toolStyles); // rafraîchit l'affichage quand le style d'un outil change
   const selected = tab.model.annotations.filter((a) => tab.selection.includes(a.id));
-  const locked = tab.encrypted;
+  const locked = tab.locked;
 
   let body: ReactNode;
-  if (selected.length > 0) {
+  if (selected.length > 0 && selected.every(isField)) {
+    body = <FieldProperties tab={tab} fields={selected} />;
+  } else if (selected.length > 0) {
     const first = selected[0];
     const fields = selected.map(fieldsFor).reduce((acc, f) => acc.filter((x) => f.includes(x)));
     const cover = selected.some((a) => a.type === "text" && a.cover);

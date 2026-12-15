@@ -9,12 +9,16 @@ import { activeTab, getTab, setToolStyle, toast, useApp } from "../../state/stor
 import { VIEW_TOOLS, type Tab, type Tool } from "../../state/types";
 import { deleteSelection, insertImage } from "../annotations/actions";
 import { CUSTOM_STAMP } from "../annotations/stamps";
+import { closeCompare, useCompare } from "../compare/session";
+import { isFormTool } from "../forms/fields";
+import { openOcr } from "../ocr/open";
 import { deletePages, duplicatePages, insertBlankPage, rotatePages } from "../pages/pageOps";
 import { nextZoom } from "../viewer/layout";
 import { stepSearch } from "../viewer/search";
 import { goToPage, navigateHistory, requestFocus, setAutoScroll, stepPages } from "../viewer/viewerEvents";
 import { saveAsText } from "../viewer/textExport";
 import { readAloud, stopReading, togglePauseReading } from "../viewer/readAloud";
+import { ensure } from "../security/access";
 import { detachTab } from "./autosave";
 import { backend } from "./backend";
 import { closeTab, openWithDialog } from "./documents";
@@ -53,6 +57,13 @@ export const TOOL_COMMANDS: Record<string, Tool> = {
   tool_measure_distance: "measureDistance",
   tool_measure_perimeter: "measurePerimeter",
   tool_measure_area: "measureArea",
+  tool_redact: "redact",
+  tool_form_edit: "formEdit",
+  tool_form_text: "formText",
+  tool_form_check: "formCheck",
+  tool_form_radio: "formRadio",
+  tool_form_combo: "formCombo",
+  tool_form_list: "formList",
 };
 
 /** Choisit un modèle de tampon et active l'outil Tampon. */
@@ -78,11 +89,7 @@ function ready(): Tab | undefined {
 
 function editable(): Tab | undefined {
   const tab = ready();
-  if (tab?.encrypted) {
-    toast("info", t("tool.editLocked"));
-    return undefined;
-  }
-  return tab;
+  return tab && ensure(tab, "modify") ? tab : undefined;
 }
 
 /** Pages visées par une commande : la sélection des miniatures, sinon la page courante. */
@@ -104,14 +111,14 @@ function isTextInput(el: Element | null): boolean {
 
 export function rotate(tabId: string, delta: number) {
   const tab = getTab(tabId);
-  if (!tab || tab.status !== "ready" || tab.encrypted) return;
+  if (!tab || tab.status !== "ready" || tab.locked) return;
   const ids = targetPages(tab);
   useApp.getState().edit(tabId, (m) => rotatePages(m, ids, delta));
 }
 
 export function removePages(tabId: string, ids?: string[]) {
   const tab = getTab(tabId);
-  if (!tab || tab.status !== "ready" || tab.encrypted) return;
+  if (!tab || tab.status !== "ready" || tab.locked) return;
   const target = ids ?? targetPages(tab);
   if (target.length >= tab.model.pages.length) {
     toast("error", t("sidebar.cannotDeleteAll"));
@@ -126,7 +133,7 @@ export function removePages(tabId: string, ids?: string[]) {
 
 export function duplicate(tabId: string, ids?: string[]) {
   const tab = getTab(tabId);
-  if (!tab || tab.status !== "ready" || tab.encrypted) return;
+  if (!tab || tab.status !== "ready" || tab.locked) return;
   const target = ids ?? targetPages(tab);
   let created: string[] = [];
   useApp.getState().edit(tabId, (m) => {
@@ -139,7 +146,7 @@ export function duplicate(tabId: string, ids?: string[]) {
 
 export function insertBlank(tabId: string, at?: number) {
   const tab = getTab(tabId);
-  if (!tab || tab.status !== "ready" || tab.encrypted) return;
+  if (!tab || tab.status !== "ready" || tab.locked) return;
   const position = at ?? tab.view.page + 1;
   let created = "";
   useApp.getState().edit(tabId, (m) => {
@@ -199,7 +206,8 @@ const handlers: Record<string, () => void | Promise<void>> = {
     if (tab) void saveTab(tab.id, true);
   },
   print: () => {
-    if (ready()) useApp.getState().openDialog({ type: "printOptions" });
+    const tab = ready();
+    if (tab && ensure(tab, "print")) useApp.getState().openDialog({ type: "printOptions" });
   },
   close_tab: () => {
     const tab = activeTab();
@@ -292,10 +300,17 @@ const handlers: Record<string, () => void | Promise<void>> = {
   },
   merge: () => useApp.getState().openDialog({ type: "merge" }),
   split: () => {
-    if (ready()) useApp.getState().openDialog({ type: "split" });
+    if (editable()) useApp.getState().openDialog({ type: "split" });
   },
   extract: () => {
-    if (ready()) useApp.getState().openDialog({ type: "extract" });
+    if (editable()) useApp.getState().openDialog({ type: "extract" });
+  },
+  compare: () => useApp.getState().openDialog({ type: "compare" }),
+  redact_search: () => {
+    if (editable()) useApp.getState().openDialog({ type: "redactSearch" });
+  },
+  redact_apply: () => {
+    if (editable()) useApp.getState().openDialog({ type: "redactApply" });
   },
   next_tab: () => cycleTab(1),
   prev_tab: () => cycleTab(-1),
@@ -352,7 +367,15 @@ const handlers: Record<string, () => void | Promise<void>> = {
   },
   save_text: () => {
     const tab = ready();
-    if (tab) void saveAsText(tab.id);
+    if (tab && ensure(tab, "copy")) void saveAsText(tab.id);
+  },
+  ocr: () => openOcr(),
+  protect: () => {
+    const tab = ready();
+    if (!tab) return;
+    // Changer la protection demande tous les droits, même si la modification est permise.
+    if (tab.restrictions !== null) useApp.getState().openDialog({ type: "unlock", tabId: tab.id });
+    else if (ensure(tab, "modify")) useApp.getState().openDialog({ type: "protect" });
   },
   read_page: () => {
     const tab = ready();
@@ -369,6 +392,9 @@ const handlers: Record<string, () => void | Promise<void>> = {
   },
 };
 
+/** Commandes qui restent disponibles pendant une comparaison. */
+const COMPARE_COMMANDS = new Set(["quit", "close_window", "new_window", "about", "shortcuts", "preferences", "check_updates", "set_default"]);
+
 const recent = new Map<string, { source: string; at: number }>();
 
 /**
@@ -384,10 +410,21 @@ export function runCommand(id: string, source: "menu" | "key" | "ui" = "ui") {
     if (last && last.source !== source && now - last.at < 300) return;
     recent.set(id, { source, at: now });
   }
+  // La comparaison recouvre la fenêtre : les commandes ne doivent pas agir sur le document caché.
+  if (useCompare.getState().session && !COMPARE_COMMANDS.has(id)) {
+    if (id === "close_tab") closeCompare();
+    return;
+  }
   const tool = TOOL_COMMANDS[id];
   if (tool) {
+    if (tool === "snapshot") {
+      const tab = ready();
+      if (tab && !ensure(tab, "copy")) return;
+    }
     if ((VIEW_TOOLS as readonly Tool[]).includes(tool) ? !ready() && tool !== "select" : !editable()) return;
     useApp.getState().setTool(tool);
+    // Nom, règles de saisie et choix d'un champ se règlent dans le panneau de propriétés.
+    if (isFormTool(tool)) usePrefs.getState().set({ propertiesOpen: true, rightPanel: "properties" });
     return;
   }
   const handler = handlers[id];

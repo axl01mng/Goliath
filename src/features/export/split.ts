@@ -1,11 +1,14 @@
 import { PDFDocument } from "pdf-lib";
+import { writeEncrypted } from "../security/pdfCrypt";
+import type { PdfSecurity } from "../security/security";
 import { collectGarbage } from "./gc";
 
 /**
  * Découpe un PDF déjà exporté (annotations et formulaires aplatis) en plusieurs fichiers,
- * un par groupe d'index de pages. Le document n'est analysé qu'une fois.
+ * un par groupe d'index de pages. Le document n'est analysé qu'une fois. Chaque partie reçoit la
+ * protection indiquée.
  */
-export async function splitPdf(bytes: Uint8Array, groups: number[][]): Promise<Uint8Array[]> {
+export async function splitPdf(bytes: Uint8Array, groups: number[][], security?: PdfSecurity | null): Promise<Uint8Array[]> {
   const source = await PDFDocument.load(bytes, { updateMetadata: false });
   const title = source.getTitle();
   const out: Uint8Array[] = [];
@@ -17,7 +20,12 @@ export async function splitPdf(bytes: Uint8Array, groups: number[][]): Promise<U
     doc.setProducer("Goliath");
     doc.setCreator("Goliath");
     collectGarbage(doc);
-    out.push(await doc.save({ useObjectStreams: true }));
+    if (security) {
+      await doc.flush();
+      out.push(writeEncrypted(doc.context, security));
+    } else {
+      out.push(await doc.save({ useObjectStreams: true }));
+    }
   }
   return out;
 }

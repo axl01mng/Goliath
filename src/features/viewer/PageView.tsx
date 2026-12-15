@@ -5,17 +5,21 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CSS_UNITS } from "../../lib/geometry";
-import { customLayerConfig, getPdfPage, getTextContent } from "../../state/registry";
+import { customLayerConfig, getPageText, getPdfPage } from "../../state/registry";
 import { useApp } from "../../state/store";
-import type { PageModel } from "../../state/types";
+import type { PageModel, Tool } from "../../state/types";
 import { AnnotationLayer } from "../annotations/AnnotationLayer";
+import { isFormTool } from "../forms/fields";
 import { FormLayer } from "../forms/FormLayer";
+import { fieldRenderMode } from "../forms/forms";
 import type { PageBox } from "./layout";
 import { LinkLayer } from "./LinkLayer";
-import { AnnotationMode, RenderingCancelledException, TextLayer } from "./pdfjs";
+import { RenderingCancelledException, TextLayer } from "./pdfjs";
 
 /** Limite de pixels d'un canevas (au-delà, la netteté est réduite plutôt que la mémoire). */
 const MAX_CANVAS_PIXELS = 16_777_216;
+/** Outils qui se servent de la sélection de texte. */
+const TEXT_TOOLS: Tool[] = ["select", "highlight", "underline", "strikeout", "replace", "redact"];
 
 function releaseCanvas(canvas: HTMLCanvasElement | null | undefined) {
   if (!canvas) return;
@@ -38,6 +42,8 @@ function usePageCanvas(
 ) {
   const firstRender = useRef(true);
   const layersVersion = useApp((s) => s.layersVersion);
+  // Champs du fichier que Goliath affiche lui-même.
+  const taken = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.model.takenFields);
   useEffect(() => {
     if (page.kind !== "pdf" || !page.source) return;
     let cancelled = false;
@@ -62,7 +68,7 @@ function usePageCanvas(
           canvas,
           viewport,
           transform: output !== 1 ? [output, 0, 0, output, 0, 0] : undefined,
-          annotationMode: AnnotationMode.ENABLE,
+          annotationMode: fieldRenderMode(tabId, page.source!, taken),
           optionalContentConfigPromise: customLayerConfig(tabId, page.source!),
         });
         try {
@@ -90,7 +96,7 @@ function usePageCanvas(
       clearTimeout(timer);
       task?.cancel();
     };
-  }, [holder, tabId, page.kind, page.source, page.index, page.rotation, zoom, onRendered, layersVersion]);
+  }, [holder, tabId, page.kind, page.source, page.index, page.rotation, zoom, onRendered, layersVersion, taken]);
 
   // Libère le canevas et les ressources PDF.js quand la page sort de la zone visible.
   useEffect(() => {
@@ -136,7 +142,7 @@ function TextLayerView({ tabId, page, pageIndex, zoom, selectable, pageRef }: Te
       try {
         const [pdfPage, content] = await Promise.all([
           getPdfPage(tabId, page.source!, page.index),
-          getTextContent(tabId, page.source!, page.index),
+          getPageText(tabId, page),
         ]);
         if (cancelled) return;
         const viewport = pdfPage.getViewport({ scale: zoom * CSS_UNITS, rotation: (pdfPage.rotate + page.rotation) % 360 });
@@ -166,7 +172,8 @@ function TextLayerView({ tabId, page, pageIndex, zoom, selectable, pageRef }: Te
       layer?.cancel();
       setDivs(null);
     };
-  }, [tabId, page.kind, page.source, page.index, page.rotation, zoom]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabId, page.kind, page.source, page.index, page.rotation, page.ocr, zoom]);
 
   // Améliore la sélection (comme la visionneuse de PDF.js) : la fin de contenu suit le pointeur.
   useEffect(() => {
@@ -255,7 +262,7 @@ export const PageView = memo(function PageView({ tabId, page, pageIndex, box, zo
   const canvasRef = useRef<HTMLDivElement>(null);
   const tool = useApp((s) => s.tool);
   usePageCanvas(canvasRef, tabId, page, zoom);
-  const selectable = !interactive ? false : tool === "select" || tool === "highlight" || tool === "underline" || tool === "strikeout";
+  const selectable = interactive && TEXT_TOOLS.includes(tool);
 
   return (
     <div
@@ -271,8 +278,8 @@ export const PageView = memo(function PageView({ tabId, page, pageIndex, box, zo
         <TextLayerView tabId={tabId} page={page} pageIndex={pageIndex} zoom={zoom} selectable={selectable} pageRef={pageRef} />
       )}
       {interactive && page.kind === "pdf" && <LinkLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select" || tool === "hand"} />}
-      <AnnotationLayer tabId={tabId} page={page} zoom={zoom} width={box.width} height={box.height} pageRef={pageRef} interactive={interactive} />
-      {showForms && interactive && page.kind === "pdf" && <FormLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select"} />}
+      <AnnotationLayer tabId={tabId} page={page} zoom={zoom} width={box.width} height={box.height} pageRef={pageRef} interactive={interactive} fileFields={showForms && page.kind === "pdf"} />
+      {interactive && !isFormTool(tool) && <FormLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select"} fromFile={showForms && page.kind === "pdf"} />}
     </div>
   );
 });

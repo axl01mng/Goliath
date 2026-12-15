@@ -6,6 +6,7 @@
 import { t } from "../../i18n";
 import { usePrefs } from "../../state/prefs";
 import { getTab, toast, useApp } from "../../state/store";
+import { ocrAction } from "../ocr/open";
 import { pageText } from "./textExport";
 import { goToPage } from "./viewerEvents";
 
@@ -115,7 +116,7 @@ export async function readAloud(tabId: string, scope: "page" | "document") {
   }
   if (my !== session) return;
   useApp.setState({ reading: null });
-  if (!spoken) toast("info", t("speech.noText"));
+  if (!spoken) toast("info", t("speech.noText"), ocrAction());
 }
 
 export function stopReading() {

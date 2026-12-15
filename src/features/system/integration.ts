@@ -7,6 +7,7 @@ import { t } from "../../i18n";
 import { bootParams, isTauri } from "../../lib/platform";
 import { usePrefs } from "../../state/prefs";
 import { activeTab, isDirty, useApp } from "../../state/store";
+import { ensure } from "../security/access";
 import { flushAll, recoverableSessions, restoreSession, startAutosave } from "./autosave";
 import { backend, registerDroppedFiles, type RecentFile } from "./backend";
 import { runCommand } from "./commands";
@@ -135,6 +136,19 @@ async function offerRecovery() {
 
 export async function startIntegration(): Promise<() => void> {
   const cleanups: (() => void)[] = [];
+  // Copie du texte d'une page (clavier, menu, clic droit) : refusée si l'auteur ne la permet pas.
+  const onCopy = (e: ClipboardEvent) => {
+    const node = document.getSelection()?.anchorNode;
+    const el = node instanceof Element ? node : node?.parentElement;
+    const tab = activeTab();
+    if (tab && el?.closest(".textLayer") && !ensure(tab, "copy")) e.preventDefault();
+  };
+  document.addEventListener("copy", onCopy);
+  document.addEventListener("cut", onCopy);
+  cleanups.push(() => {
+    document.removeEventListener("copy", onCopy);
+    document.removeEventListener("cut", onCopy);
+  });
   // Interface (re)démarrée sans onglet : les sessions que cette fenêtre réservait sont orphelines.
   await backend.autosave.releaseWindow().catch(() => undefined);
 

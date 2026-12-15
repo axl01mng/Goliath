@@ -3,7 +3,7 @@
  * (minuscules, sans accents, ligatures décomposées, espaces regroupés) en gardant, pour chaque
  * caractère replié, sa position d'origine : les résultats se surlignent exactement.
  */
-import { getTextContent } from "../../state/registry";
+import { getPageText } from "../../state/registry";
 import { getTab, useApp, type SearchMatch } from "../../state/store";
 
 export interface TextPiece {
@@ -119,7 +119,8 @@ export async function runSearch(tabId: string) {
     setSearch({ matches: [], current: -1, running: false });
     return;
   }
-  setSearch({ running: true, matches: [], current: -1 });
+  setSearch({ running: true, matches: [], withoutText: 0, current: -1 });
+  let withoutText = 0;
   const pages = tab.model.pages;
   const matches: SearchMatch[] = [];
   const startPage = tab.view.page;
@@ -129,12 +130,13 @@ export async function runSearch(tabId: string) {
     if (page.kind !== "pdf" || !page.source) continue;
     let items: TextPiece[];
     try {
-      const content = await getTextContent(tabId, page.source, page.index);
+      const content = await getPageText(tabId, page);
       items = content.items.map((it) => ("str" in it ? { str: it.str, hasEOL: it.hasEOL } : { str: "" }));
     } catch {
       continue;
     }
     if (run !== generation) return;
+    if (!items.some((item) => item.str.trim())) withoutText++;
     for (const m of findInItems(items, query, matchCase, wholeWords)) matches.push({ page: i, ...m, snippet: matchSnippet(items, m) });
     if (performance.now() - lastPublish > 250) {
       lastPublish = performance.now();
@@ -142,6 +144,7 @@ export async function runSearch(tabId: string) {
     }
   }
   if (run !== generation) return;
+  setSearch({ withoutText });
   publish(matches, startPage, false);
 }
 

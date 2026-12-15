@@ -80,6 +80,13 @@ const HINTS: Partial<Record<Tool, MessageKey>> = {
   measureDistance: "tool.hint.measureDistance",
   measurePerimeter: "tool.hint.poly",
   measureArea: "tool.hint.poly",
+  redact: "tool.hint.redact",
+  formEdit: "tool.hint.formEdit",
+  formText: "tool.hint.form",
+  formCheck: "tool.hint.form",
+  formRadio: "tool.hint.formRadio",
+  formCombo: "tool.hint.form",
+  formList: "tool.hint.form",
 };
 
 const CURSORS: Partial<Record<Tool, string>> = {
@@ -694,7 +701,7 @@ export function Viewer({ tab }: { tab: Tab }) {
           {mq && <div className={`marquee ${marquee!.tool}`} style={mq} aria-hidden="true" />}
         </div>
       </div>
-      {hint && !(tab.encrypted && !["hand", "zoomArea", "snapshot"].includes(tool)) && (
+      {hint && !(tab.locked && !["hand", "zoomArea", "snapshot"].includes(tool)) && (
         <div
           role="status"
           className="pointer-events-none absolute top-3 left-1/2 z-20 max-w-[min(640px,90%)] -translate-x-1/2 rounded-lg bg-gray-900/85 px-3 py-2 text-center text-[12px] leading-snug text-white shadow-lg backdrop-blur"

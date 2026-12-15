@@ -34,6 +34,8 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "menu_draw" => tr!("Dessin et formes", "Drawing and Shapes"),
         "menu_fill_sign" => tr!("Remplir et signer", "Fill and Sign"),
         "menu_measure" => tr!("Mesure", "Measure"),
+        "menu_form" => tr!("Formulaire", "Form"),
+        "menu_redact" => tr!("Caviarder", "Redact"),
         "menu_help" => tr!("Aide", "Help"),
         "menu_recent" => tr!("Ouvrir un fichier récent", "Open Recent"),
         "recent_empty" => tr!("Aucun fichier récent", "No Recent Files"),
@@ -48,6 +50,7 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "save_as" => tr!("Enregistrer sous…", "Save As…"),
         "print" => tr!("Imprimer…", "Print…"),
         "save_text" => tr!("Enregistrer comme texte…", "Save as Text…"),
+        "protect" => tr!("Protéger par mot de passe…", "Protect with Password…"),
         "doc_properties" => tr!("Propriétés du document…", "Document Properties…"),
         "close_tab" => tr!("Fermer l'onglet", "Close Tab"),
         "close_window" => tr!("Fermer la fenêtre", "Close Window"),
@@ -122,9 +125,20 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "tool_arrow" => tr!("Flèche", "Arrow"),
         "tool_text" => tr!("Texte libre", "Free Text"),
         "tool_edit_text" => tr!("Modifier du texte existant", "Edit Existing Text"),
+        "tool_form_edit" => tr!("Modifier les champs", "Edit Fields"),
+        "tool_form_text" => tr!("Champ de texte", "Text Field"),
+        "tool_form_check" => tr!("Case à cocher", "Check Box"),
+        "tool_form_radio" => tr!("Bouton radio", "Radio Button"),
+        "tool_form_combo" => tr!("Liste déroulante", "Drop-Down List"),
+        "tool_form_list" => tr!("Liste à choix", "List Box"),
+        "tool_redact" => tr!("Marquer des zones à caviarder", "Mark Areas for Redaction"),
+        "redact_search" => tr!("Rechercher et marquer…", "Find and Mark…"),
+        "redact_apply" => tr!("Appliquer le caviardage…", "Apply Redactions…"),
         "add_image" => tr!("Insérer une image…", "Insert Image…"),
         "add_signature" => tr!("Signer…", "Sign…"),
         "merge" => tr!("Fusionner des PDF…", "Merge PDFs…"),
+        "ocr" => tr!("Reconnaître le texte (OCR)…", "Recognize Text (OCR)…"),
+        "compare" => tr!("Comparer deux documents…", "Compare Two Documents…"),
         "split" => tr!("Découper le PDF…", "Split PDF…"),
         "extract" => tr!("Extraire des pages…", "Extract Pages…"),
         "insert_blank" => tr!("Insérer une page blanche", "Insert Blank Page"),
@@ -252,6 +266,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .item(&it("save_as")?)
             .item(&it("save_text")?)
             .separator()
+            .item(&it("protect")?)
             .item(&it("doc_properties")?)
             .item(&it("print")?)
             .separator()
@@ -404,6 +419,26 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[&it("tool_measure_distance")?, &it("tool_measure_perimeter")?, &it("tool_measure_area")?],
     )?;
 
+    let form_menu = submenu(
+        app,
+        label(lang, "menu_form"),
+        &[
+            &it("tool_form_edit")?,
+            &sep()?,
+            &it("tool_form_text")?,
+            &it("tool_form_check")?,
+            &it("tool_form_radio")?,
+            &it("tool_form_combo")?,
+            &it("tool_form_list")?,
+        ],
+    )?;
+
+    let redact_menu = submenu(
+        app,
+        label(lang, "menu_redact"),
+        &[&it("tool_redact")?, &it("redact_search")?, &sep()?, &it("redact_apply")?],
+    )?;
+
     let pages_menu = submenu(
         app,
         label(lang, "menu_pages"),
@@ -424,12 +459,18 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &draw_menu,
             &fill_sign_menu,
             &measure_menu,
+            &form_menu,
+            &redact_menu,
+            &sep()?,
+            &it("ocr")?,
             &sep()?,
             &pages_menu,
             &sep()?,
             &it("merge")?,
             &it("split")?,
             &it("extract")?,
+            &sep()?,
+            &it("compare")?,
         ],
     )?;
 
@@ -485,7 +526,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 #[cfg(test)]
 const MENU_COMMANDS: &[&str] = &[
     "about", "preferences", "quit", "new_document", "new_window", "open", "save", "save_as", "save_text",
-    "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
+    "protect", "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
     "delete_selection", "zoom_in", "zoom_out", "zoom_reset", "fit_width", "fit_page", "go_to_page",
     "toggle_sidebar", "toggle_properties", "toggle_comments", "presentation", "read_mode", "auto_scroll",
     "scroll_continuous", "scroll_page", "spread_none", "spread_pairs", "spread_cover", "page_theme_normal",
@@ -495,7 +536,9 @@ const MENU_COMMANDS: &[&str] = &[
     "tool_replace", "tool_caret", "tool_note", "tool_text", "tool_textbox", "tool_callout", "tool_edit_text",
     "tool_stamp", "tool_ink", "tool_eraser", "tool_rect", "tool_ellipse", "tool_line", "tool_arrow",
     "tool_polygon", "tool_polyline", "tool_cloud", "tool_check", "tool_cross", "tool_dot",
-    "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "add_image", "add_signature",
+    "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "tool_form_edit", "tool_form_text",
+    "tool_form_check", "tool_form_radio", "tool_form_combo", "tool_form_list", "tool_redact", "redact_search",
+    "redact_apply", "ocr", "compare", "add_image", "add_signature",
     "merge", "split", "extract", "insert_blank", "rotate_cw", "rotate_ccw", "duplicate_page", "delete_page",
     "next_tab", "prev_tab", "detach_tab", "shortcuts", "check_updates", "set_default", "recent_clear",
 ];

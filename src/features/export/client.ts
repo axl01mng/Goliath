@@ -4,7 +4,12 @@
  * créé, ils s'exécutent dans le fil principal.
  */
 import type { ExportInput, ExportResult } from "./exportPdf";
+import type { CompareResult, CompareSide } from "../compare/compareText";
+import type { LocateQuery, LocateResult } from "../redact/locate";
+import type { DecryptResult } from "../security/pdfCrypt";
+import type { PdfSecurity } from "../security/security";
 import type { JobRequest, JobResponse, SplitResult, StripResult } from "./jobs";
+import type { RedactInput, RedactPage, RedactResult } from "./redactPdf";
 
 type Pending = { resolve: (value: JobResponse) => void; reject: (err: Error) => void };
 
@@ -66,6 +71,31 @@ export function splitDocument(input: ExportInput, groups: number[][]): Promise<S
   return run({ op: "split", input, groups }) as Promise<SplitResult>;
 }
 
+/** Ouvre un PDF protégé : renvoie son contenu déchiffré (gardé en mémoire) et sa protection. */
+export function decryptDocument(bytes: Uint8Array, password?: string, known?: PdfSecurity): Promise<DecryptResult> {
+  return run({ op: "decrypt", bytes, password, known }) as Promise<DecryptResult>;
+}
+
+/** Protège un PDF ordinaire. */
+export function encryptDocument(bytes: Uint8Array, security: PdfSecurity): Promise<Uint8Array> {
+  return run({ op: "encrypt", bytes, security }) as Promise<Uint8Array>;
+}
+
 export function stripEdits(bytes: Uint8Array): Promise<StripResult> {
   return run({ op: "strip", bytes }) as Promise<StripResult>;
+}
+
+/** Supprime le contenu des zones marquées (voir redactPdf.ts). */
+export function redactDocument(input: RedactInput): Promise<RedactResult> {
+  return run({ op: "redact", input }) as Promise<RedactResult>;
+}
+
+/** Compare le texte de deux documents. */
+export function compareDocuments(a: CompareSide, b: CompareSide): Promise<CompareResult> {
+  return run({ op: "compare", a, b }) as Promise<CompareResult>;
+}
+
+/** Cherche dans le PDF les textes à caviarder, avec leur position exacte. */
+export function locateInDocument(bytes: Uint8Array, pages: RedactPage[], query: LocateQuery): Promise<LocateResult> {
+  return run({ op: "locate", bytes, pages, query }) as Promise<LocateResult>;
 }

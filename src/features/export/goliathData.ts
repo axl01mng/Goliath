@@ -63,6 +63,7 @@ export function serializeEdits(model: DocModel, assets: Record<string, AssetInpu
 const KNOWN_TYPES = new Set<string>([
   "highlight", "underline", "strikeout", "ink", "rect", "ellipse", "arrow", "line", "note", "text", "image",
   "polygon", "polyline", "cloud", "measure", "stamp", "mark", "caret",
+  "redact",
 ]);
 
 const isPoint = (p: unknown): boolean => !!p && typeof p === "object" && Number.isFinite((p as { x: unknown }).x) && Number.isFinite((p as { y: unknown }).y);
@@ -80,6 +81,7 @@ function normalizeStored(raw: object): StoredAnnotation | null {
     a.scale = sanitizeScale(a.scale);
   }
   if (type === "stamp" && typeof a.label !== "string") return null;
+  if (type === "redact" && (!Array.isArray(a.rects) || !a.rects.length || typeof a.color !== "string")) return null;
   if (type === "caret" && !isPoint(a.at)) return null;
   if (type === "text" && a.callout != null && !isPoint(a.callout)) a.callout = null;
   if (a.replies !== undefined) {

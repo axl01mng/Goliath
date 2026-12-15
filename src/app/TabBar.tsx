@@ -90,7 +90,7 @@ export function TabBar() {
             >
               {tab.status === "loading" ? (
                 <LoaderCircle size={14} className="shrink-0 animate-spin" aria-label={t("tabs.loading")} />
-              ) : tab.encrypted || tab.status === "password" ? (
+              ) : tab.locked || tab.model.security || tab.status === "password" ? (
                 <Lock size={14} className="shrink-0" aria-hidden="true" />
               ) : (
                 <FileText size={14} className="shrink-0" aria-hidden="true" />

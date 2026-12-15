@@ -7,7 +7,7 @@ import { arrowHead, smoothPathD } from "../../lib/geometry";
 import { assetUrl } from "../../lib/image";
 import { usePrefs } from "../../state/prefs";
 import { getAsset } from "../../state/registry";
-import type { Annotation, MeasureAnnotation, NoteAnnotation, StampAnnotation, TextAnnotation } from "../../state/types";
+import type { Annotation, FieldAnnotation, MeasureAnnotation, NoteAnnotation, StampAnnotation, TextAnnotation } from "../../state/types";
 import { rotatedBounds } from "../export/coords";
 import { CSS_FONT, TEXT_PADDING } from "../export/text";
 import { cloudRadius, NOTE_SIZE } from "./geometry";
@@ -132,6 +132,51 @@ function MeasureShape({ a }: { a: MeasureAnnotation }) {
   );
 }
 
+/** Champ de formulaire en préparation : son cadre, son aspect et son nom. */
+function FieldShape({ a }: { a: FieldAnnotation }) {
+  const { x, y, w, h } = a.rect;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const stroke = a.border ?? "#6366f1";
+  const frame = { fill: a.background ?? "#e0e7ff", fillOpacity: a.background ? 1 : 0.6, stroke, strokeWidth: 1, strokeDasharray: a.border ? undefined : "3 2" };
+  const font = Math.max(5, Math.min(a.size, 11, h * 0.75));
+  const side = Math.min(w, h);
+  let content: React.ReactNode = null;
+  if (a.kind === "checkbox") {
+    content = <path d={`M${cx - side * 0.25} ${cy}l${side * 0.18} ${side * 0.2}l${side * 0.32} ${-side * 0.4}`} fill="none" stroke="#4f46e5" strokeOpacity={0.55} strokeWidth={Math.max(1, side * 0.1)} />;
+  } else if (a.kind === "radio") {
+    content = <circle cx={cx} cy={cy} r={side * 0.2} fill="#4f46e5" fillOpacity={0.45} />;
+  } else {
+    const lines = a.kind === "list" ? [a.name, ...a.options.filter((o) => o.trim())] : [a.name];
+    content = (
+      // Cadre imbriqué : le texte ne dépasse pas du champ.
+      <svg x={x} y={y} width={w} height={h}>
+        {lines.map((line, i) => (
+          <text
+            key={i}
+            x={4}
+            y={a.kind === "list" || a.multiline ? font * 1.25 + i * font * 1.25 : h / 2 + font * 0.35}
+            fontFamily={CSS_FONT.helvetica}
+            fontSize={font}
+            fontStyle={i ? undefined : "italic"}
+            fill={i ? "#374151" : "#4338ca"}
+          >
+            {line}
+          </text>
+        ))}
+        {a.kind === "combo" && <path d={`M${w - 12} ${h / 2 - 2}l4 4l4 -4`} fill="none" stroke="#4338ca" strokeWidth={1.2} />}
+      </svg>
+    );
+  }
+  return (
+    <g transform={a.rotation ? `rotate(${a.rotation} ${cx} ${cy})` : undefined}>
+      {a.kind === "radio" ? <circle cx={cx} cy={cy} r={side / 2} {...frame} /> : <rect x={x} y={y} width={w} height={h} {...frame} />}
+      {content}
+      {a.required && <text x={x + w + 1.5} y={y + 7} fontFamily={CSS_FONT.helvetica} fontSize={10} fill="#dc2626">*</text>}
+    </g>
+  );
+}
+
 /** Forme SVG d'une annotation (tout sauf le texte libre lui-même). */
 export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: Annotation; tabId: string }) {
   switch (a.type) {
@@ -140,6 +185,18 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
         <g style={{ mixBlendMode: "multiply" }} opacity={a.opacity}>
           {a.rects.map((r, i) => (
             <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} fill={a.color} />
+          ))}
+        </g>
+      );
+    case "redact":
+      // Marque non appliquée : contour et voile, pour ne pas la confondre avec un vrai cache.
+      return (
+        <g>
+          {a.rects.map((r, i) => (
+            <g key={i}>
+              <rect x={r.x} y={r.y} width={r.w} height={r.h} fill={a.color} fillOpacity={0.22} stroke="#dc2626" strokeWidth={1} />
+              <path d={`M${r.x} ${r.y}L${r.x + r.w} ${r.y + r.h}M${r.x} ${r.y + r.h}L${r.x + r.w} ${r.y}`} stroke="#dc2626" strokeWidth={0.4} strokeOpacity={0.6} />
+            </g>
           ))}
         </g>
       );
@@ -235,6 +292,8 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
     }
     case "stamp":
       return <StampShape a={a} />;
+    case "field":
+      return <FieldShape a={a} />;
     case "image": {
       const asset = getAsset(tabId, a.assetId);
       const cx = a.rect.x + a.rect.w / 2;

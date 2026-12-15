@@ -22,14 +22,18 @@ import {
   type PDFField,
 } from "pdf-lib";
 import { hexToRgb01 } from "../../lib/color";
-import type { Annotation, DocModel, FormValue, PageModel, TextAnnotation } from "../../state/types";
+import type { Annotation, DocModel, FormValue, PageModel, Rect, TextAnnotation } from "../../state/types";
 import { annotationBounds, NOTE_SIZE } from "../annotations/geometry";
 import { measureLabel, POINTS_PER_UNIT } from "../annotations/measure";
 import { caretBounds } from "../annotations/shapes";
 import { stampPdfName } from "../annotations/stamps";
 import { applyMatrix, pageMatrix, rectToPdf, type Matrix } from "./coords";
+import { pruneOrphanFields, selectChoices } from "./fields";
+import { writeFields } from "./formFields";
 import { collectGarbage } from "./gc";
 import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, serializeEdits } from "./goliathData";
+import { writeEncrypted } from "../security/pdfCrypt";
+import { ocrTextOps } from "./ocrText";
 import { DictSink, DocResources, editedRegion, PageSink, paintAnnotation, paintEditedText, type AssetInput } from "./painter";
 import { removeTextInRegions, type RegionResult } from "./textEdit";
 
@@ -41,11 +45,22 @@ export interface ExportOptions {
   flatten: boolean;
   /** Aplatit aussi les champs de formulaire (impression, découpage). */
   flattenForms?: boolean;
-  /** Intègre les données d'édition Goliath (annotations modifiables). Vrai par défaut si !flatten. */
+  /** Intègre les données d'édition Goliath (annotations restées modifiables). Vrai par défaut. */
   embedEdits?: boolean;
+  /**
+   * Résultat non chiffré, pour un usage interne (impression, comparaison…). Par défaut, la
+   * protection du document est toujours conservée.
+   */
+  plain?: boolean;
   author?: string;
   /** Langue des libellés calculés (mesures). */
   lang?: "fr" | "en";
+  /**
+   * Marques de caviardage non appliquées. « mark » (par défaut) : annotations standard /Redact,
+   * jamais aplaties, car un cache dessiné sur un texte toujours présent serait un faux caviardage.
+   * « cover » : caches opaques, réservés à l'impression (le résultat est une image).
+   */
+  redactMarks?: "mark" | "cover";
 }
 
 export interface ExportInput {
@@ -135,44 +150,15 @@ function applyFormValues(doc: PDFDocument, values: Record<string, FormValue>, wa
         if (typeof value === "string" && value && value !== "Off") field.select(value);
         else field.clear();
       } else if (field instanceof PDFDropdown) {
-        const list = Array.isArray(value) ? value : [String(value)];
-        const options = field.getOptions();
-        const valid = list.filter((v) => v !== "");
-        if (valid.length === 0) field.clear();
-        else if (valid.every((v) => options.includes(v)) || field.isEditable()) field.select(valid[0]);
-      } else if (field instanceof PDFOptionList) {
         const list = (Array.isArray(value) ? value : [String(value)]).filter((v) => v !== "");
-        if (list.length === 0) field.clear();
-        else field.select(list);
+        selectChoices(form, field, list.slice(0, 1));
+      } else if (field instanceof PDFOptionList) {
+        selectChoices(form, field, (Array.isArray(value) ? value : [String(value)]).filter((v) => v !== ""));
       }
     } catch (err) {
       warnings.add("form");
       console.warn(`Champ « ${name} » non rempli`, err);
     }
-  }
-}
-
-/** Retire de l'AcroForm les champs dont tous les widgets étaient sur des pages supprimées. */
-function pruneOrphanFields(doc: PDFDocument) {
-  const catalogForm = doc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
-  if (!catalogForm) return;
-  const alive = new Set<string>();
-  for (const page of doc.getPages()) {
-    const annots = page.node.Annots();
-    if (!annots) continue;
-    for (let i = 0; i < annots.size(); i++) {
-      const ref = annots.get(i);
-      if (ref instanceof PDFRef) alive.add(ref.toString());
-    }
-  }
-  const form = doc.getForm();
-  for (const field of form.getFields()) {
-    const widgets = field.acroField.getWidgets();
-    const anyAlive = widgets.some((w) => {
-      const ref = doc.context.getObjectRef(w.dict);
-      return ref ? alive.has(ref.toString()) : false;
-    });
-    if (!anyAlive && widgets.length > 0) form.acroForm.removeField(field.acroField);
   }
 }
 
@@ -211,6 +197,10 @@ function annotationSubtype(a: Annotation): string {
       return a.shape === "dot" ? "Circle" : "Ink";
     case "caret":
       return "Caret";
+    case "redact":
+      return "Redact";
+    case "field":
+      return "Widget";
   }
 }
 
@@ -294,19 +284,13 @@ async function addEditableAnnotation(
   if (a.createdAt) entries.CreationDate = PDFString.fromDate(new Date(a.createdAt));
   const pt = (p: { x: number; y: number }) => applyMatrix(m, p);
   const vertices = (points: { x: number; y: number }[]) => points.flatMap((p) => { const q = pt(p); return [q.x, q.y]; });
+  const quadPoints = (rects: Rect[]) =>
+    rects.flatMap((r) => vertices([{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x, y: r.y + r.h }, { x: r.x + r.w, y: r.y + r.h }]));
   switch (a.type) {
     case "highlight":
     case "underline":
     case "strikeout": {
-      const quads: number[] = [];
-      for (const r of a.rects) {
-        const tl = pt({ x: r.x, y: r.y });
-        const tr = pt({ x: r.x + r.w, y: r.y });
-        const bl = pt({ x: r.x, y: r.y + r.h });
-        const br = pt({ x: r.x + r.w, y: r.y + r.h });
-        quads.push(tl.x, tl.y, tr.x, tr.y, bl.x, bl.y, br.x, br.y);
-      }
-      entries.QuadPoints = quads;
+      entries.QuadPoints = quadPoints(a.rects);
       if (a.replace) {
         entries.IT = "StrikeOutTextEdit";
         if (a.comment) entries.Contents = PDFHexString.fromText(a.comment);
@@ -391,6 +375,16 @@ async function addEditableAnnotation(
             : [path([at(0.15, 0.15), at(0.85, 0.85)]), path([at(0.85, 0.15), at(0.15, 0.85)])];
       }
       entries.BS = { W: a.width };
+      break;
+    case "redact":
+      entries.QuadPoints = quadPoints(a.rects);
+      entries.IC = [color.r, color.g, color.b];
+      entries.C = [0.863, 0.149, 0.149];
+      if (a.label?.trim()) {
+        entries.OverlayText = PDFHexString.fromText(a.label.trim());
+        entries.DA = PDFString.of("/Helv 0 Tf 1 g");
+        entries.Q = 1;
+      }
       break;
     case "caret": {
       const [cx0, cy0, cx1, cy1] = rectToPdf(m, caretBounds(a.at, a.size));
@@ -492,27 +486,32 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
     const pm: PageModel = model.pages[i];
     const page = finalPages[i];
     page.setRotation(degrees((pm.baseRotation + pm.rotation) % 360));
-    const annots = byPage.get(pm.id);
-    if (!annots?.length) continue;
+    const annots = byPage.get(pm.id) ?? [];
+    if (!annots.length && !pm.ocr) continue;
     const m = pageMatrix(pm);
     // Texte existant modifié : l'ancien texte est d'abord retiré du contenu de la page.
     const edited = annots.filter(isEditedText);
-    const removal = edited.length ? removeTextInRegions(page, edited.map((a) => editedRegion(a, m))) : null;
+    const zones = edited.map((a) => editedRegion(a, m));
+    const removal = edited.length ? removeTextInRegions(page, zones) : null;
     const regions = new Map<Annotation, RegionResult>(edited.map((a, k) => [a, removal!.regions[k]]));
     const sink = new PageSink(page);
-    const ops = [];
+    const ops = pm.ocr ? await ocrTextOps(pm.ocr, m, res, sink, zones) : [];
     const pageInfo = { width: pm.width, height: pm.height, rotation: pm.rotation };
     for (const a of annots) {
+      if (a.type === "field") continue; // vrais champs : voir plus bas
       const region = regions.get(a);
       if (region) ops.push(...(await paintEditedText(a as TextAnnotation, m, res, sink, { region, used: removal!.used })));
-      else if (options.flatten) ops.push(...(await paintAnnotation(a, m, res, sink, { flatten: true, page: pageInfo, lang: options.lang })));
+      else if (options.flatten && (a.type !== "redact" || options.redactMarks === "cover"))
+        ops.push(...(await paintAnnotation(a, m, res, sink, { flatten: true, redactCover: true, page: pageInfo, lang: options.lang })));
       else await addEditableAnnotation(doc, page, m, a, res, a.author ?? options.author ?? "", options.lang ?? "fr");
     }
     if (ops.length) page.pushOperators(...ops);
   }
 
-  // 4. Nettoyage des formulaires, aplatissement éventuel.
-  if (input.baseKey) {
+  // 4. Champs de formulaire créés ou modifiés, nettoyage, aplatissement éventuel.
+  const written = writeFields(doc, model, finalPages, warnings);
+  applyFormValues(doc, written, warnings);
+  if (input.baseKey || model.annotations.some((a) => a.type === "field")) {
     try {
       pruneOrphanFields(doc);
       if (options.flattenForms && doc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict)) doc.getForm().flatten();
@@ -523,9 +522,11 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
   }
 
   // 5. Données d'édition Goliath (annotations modifiables à la réouverture).
-  const embed = options.embedEdits ?? !options.flatten;
-  if (embed && model.annotations.some((a) => !isEditedText(a))) {
-    const json = serializeEdits(model, input.assets);
+  // Après un aplatissement, seules les marques de caviardage restent à reprendre.
+  const embed = options.embedEdits ?? true;
+  const editable = model.annotations.filter((a) => !isEditedText(a) && a.type !== "field" && (!options.flatten || a.type === "redact"));
+  if (embed && editable.length) {
+    const json = serializeEdits({ ...model, annotations: editable }, input.assets);
     await doc.attach(json, GOLIATH_ATTACHMENT, {
       mimeType: "application/json",
       description: "Goliath — annotations modifiables",
@@ -540,16 +541,23 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
   doc.setProducer("Goliath");
   doc.setModificationDate(new Date());
 
+  const security = options.plain ? null : model.security;
+  const save = async (updateFieldAppearances: boolean) => {
+    if (!security) return doc.save({ useObjectStreams: true, updateFieldAppearances });
+    if (updateFieldAppearances && doc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict)) doc.getForm().updateFieldAppearances();
+    await doc.flush();
+    return writeEncrypted(doc.context, security);
+  };
   let bytes: Uint8Array;
   try {
-    bytes = await doc.save({ useObjectStreams: true, updateFieldAppearances: true });
+    bytes = await save(true);
   } catch (err) {
     // Valeur de champ non encodable dans la police du formulaire : le lecteur régénérera l'apparence.
     console.warn("Apparences des champs non régénérées", err);
     warnings.add("form");
     const acro = doc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
     acro?.set(PDFName.of("NeedAppearances"), doc.context.obj(true));
-    bytes = await doc.save({ useObjectStreams: true, updateFieldAppearances: false });
+    bytes = await save(false);
   }
   for (const w of res.warnings) warnings.add(w);
   return { bytes, warnings: [...warnings] };

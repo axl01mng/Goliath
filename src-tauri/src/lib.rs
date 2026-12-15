@@ -148,6 +148,8 @@ pub fn run() {
             autosave::autosave_release,
             autosave::autosave_delete,
             autosave::autosave_release_window,
+            autosave::session_key_put,
+            autosave::session_key_take,
             recent::recent_list,
             recent::recent_clear,
             recent::recent_remove,
