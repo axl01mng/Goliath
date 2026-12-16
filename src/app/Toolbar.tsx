@@ -56,6 +56,9 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  ALargeSmall,
+  Radical,
+  RulerDimensionLine,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT, type MessageKey } from "../i18n";
@@ -216,8 +219,11 @@ function PageInput({ page, count, tabId }: { page: number; count: number; tabId:
 function ZoomSelect({ zoom, fit }: { zoom: number; fit: "width" | "page" | null }) {
   const t = useT();
   const value = fit ?? "custom";
+  // En lecture facile, la taille du texte remplace le zoom des pages.
+  const easyRead = useApp((s) => s.easyRead);
   return (
     <select
+      disabled={easyRead}
       aria-label={t("toolbar.zoom")}
       title={t("toolbar.zoom")}
       value={value}
@@ -230,7 +236,7 @@ function ZoomSelect({ zoom, fit }: { zoom: number; fit: "width" | "page" | null 
           if (tab) useApp.getState().updateTab(tab.id, (x) => ({ view: { ...x.view, zoom: Number(v), fit: null } }));
         }
       }}
-      className="h-7 w-[112px] rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1 text-[12.5px] tabular-nums"
+      className="h-7 w-[112px] rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-1 text-[12.5px] tabular-nums disabled:opacity-40"
     >
       <option value="custom">{Math.round(zoom * 100)} %</option>
       <option value="width">{t("toolbar.fitWidth")}</option>
@@ -254,7 +260,9 @@ function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
   const reading = useApp((s) => s.reading);
   const items: MenuEntry[] = [
     commandEntry("new_document", t("newDoc.menu")),
+    commandEntry("photos", t("photos.menu")),
     commandEntry("ocr", t("ocr.menu"), { separator: true, disabled: !ready }),
+    commandEntry("toggle_grading", t("grading.menu"), { disabled: !ready }),
     commandEntry("protect", t("security.protect"), { disabled: !ready }),
     commandEntry("doc_properties", t("docProps.title"), { disabled: !ready }),
     commandEntry("save_text", t("menu.saveText"), { disabled: !ready }),
@@ -288,6 +296,8 @@ function DisplayMenu({ ready, tabId }: { ready: boolean; tabId: string }) {
   const pageTheme = usePrefs((s) => s.pageTheme);
   const showGrid = usePrefs((s) => s.showGrid);
   const autoScroll = useApp((s) => s.autoScroll);
+  const easyRead = useApp((s) => s.easyRead);
+  const readingRuler = usePrefs((s) => s.readingRuler);
   const items: MenuEntry[] = [
     commandEntry("scroll_continuous", t("view.scrollContinuous"), { checked: scrollMode === "continuous", heading: t("prefs.scrollMode") }),
     commandEntry("scroll_page", t("view.scrollPage"), { checked: scrollMode === "page" }),
@@ -300,6 +310,8 @@ function DisplayMenu({ ready, tabId }: { ready: boolean; tabId: string }) {
     commandEntry("toggle_grid", t("view.grid"), { checked: showGrid, separator: true }),
     commandEntry("tool_zoom_area", t("tool.zoomArea"), { checked: tool === "zoomArea", separator: true, icon: <Scan size={15} /> }),
     commandEntry("tool_snapshot", t("tool.snapshot"), { checked: tool === "snapshot", icon: <Camera size={15} /> }),
+    commandEntry("easy_read", t("easy.title"), { checked: easyRead, separator: true, icon: <ALargeSmall size={15} /> }),
+    commandEntry("reading_ruler", t("ruler.title"), { checked: readingRuler, icon: <RulerDimensionLine size={15} /> }),
     commandEntry("read_mode", t("view.readMode"), { checked: false, separator: true, icon: <BookOpenText size={15} /> }),
     commandEntry("presentation", t("toolbar.presentation"), { checked: false, icon: <Presentation size={15} /> }),
     commandEntry("auto_scroll", t("view.autoScroll"), { checked: autoScroll === tabId }),
@@ -320,7 +332,8 @@ function StampButton({ active, disabled }: { active: boolean; disabled: boolean 
       id: p.id,
       label: p.dated ? t("stamp.datedName", { name: t(p.label) }) : t(p.label),
       checked: current === p.id,
-      separator: i > 0 && p.dated && !STAMP_PRESETS[i - 1].dated,
+      separator: i > 0 && (!!p.dated !== !!STAMP_PRESETS[i - 1].dated || !!p.school !== !!STAMP_PRESETS[i - 1].school),
+      heading: p.school && !STAMP_PRESETS[i - 1].school ? t("stamp.group.school") : undefined,
       icon: <span className="block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />,
       onSelect: () => chooseStamp(p.id),
     })),
@@ -464,6 +477,7 @@ export function Toolbar() {
                       },
                     ]
                   : []),
+                ...(group.id === "text" ? [commandEntry("add_math", t("math.menu"), { icon: <Radical size={17} />, checked: false, separator: true })] : []),
                 ...(group.id === "fill"
                   ? [
                       { id: "add_signature", label: t("tool.signature"), icon: <Signature size={17} />, checked: false, separator: true, onSelect: () => runCommand("add_signature") },

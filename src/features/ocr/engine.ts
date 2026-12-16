@@ -4,9 +4,8 @@
  * page ni aucun texte ne quitte l'ordinateur. Goliath dialogue directement avec le worker de
  * tesseract.js, sans sa couche d'accès, qui télécharge ses fichiers par défaut.
  */
+import type { OcrLang } from "./langs";
 import type { RawBlock } from "./layout";
-
-export type OcrLang = "fra" | "eng" | "fra+eng";
 
 export interface RawPage {
   confidence: number;

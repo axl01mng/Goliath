@@ -15,12 +15,11 @@ import {
   mergeLineRects,
   rectFromPoints,
   rectsIntersect,
-  simplifyPath,
 } from "../../lib/geometry";
 import { usePrefs } from "../../state/prefs";
 import { resources } from "../../state/registry";
 import { getTab, toolStyle, useApp } from "../../state/store";
-import type { Annotation, FieldAnnotation, MarkShape, PageModel, Point, Rect, TextAnnotation, Tool } from "../../state/types";
+import type { Annotation, FieldAnnotation, InkPoint, MarkShape, PageModel, Point, Rect, TextAnnotation, Tool } from "../../state/types";
 import { LINE_HEIGHT, TEXT_PADDING } from "../export/text";
 import {
   addAnnotation,
@@ -35,7 +34,9 @@ import {
 import { adoptFields, createField, nearbyLabels } from "../forms/edit";
 import { DEFAULT_SIZES, fieldKindOf, isField, isFormTool, isToggle } from "../forms/fields";
 import { loadFileFields, pageWidgets } from "../forms/forms";
+import { openMath } from "../math/actions";
 import { fieldFromWidget } from "../forms/widgets";
+import { placeAt } from "../grading/actions";
 import { sampleColors, spanFontStyle } from "./editText";
 import {
   annotationBounds,
@@ -53,6 +54,8 @@ import {
   type Handle,
 } from "./geometry";
 import { distance, sanitizeScale } from "./measure";
+import { simplifyInk, smoothPressure } from "./ink";
+import { isEraserEnd, isPalm } from "./pen";
 import { AnnotationShape, textBoxStyle } from "./render";
 import { defaultStampSize, stampDetail, stampPreset } from "./stamps";
 
@@ -82,11 +85,13 @@ const DRAG_THRESHOLD = 3;
 /** Outils qui créent par glisser (un simple clic donne une taille par défaut). */
 const DRAG_TOOLS: Tool[] = ["ink", "rect", "ellipse", "arrow", "line", "measureDistance", "textbox", "callout", "stamp"];
 /** Outils qui créent d'un clic. */
-const CLICK_TOOLS: Tool[] = ["note", "text", "check", "cross", "dot", "caret"];
+const CLICK_TOOLS: Tool[] = ["note", "text", "place", "check", "cross", "dot", "caret"];
 /** Outils à sommets multiples : un clic par sommet, double-clic ou Entrée pour terminer. */
 const POLY_TOOLS: Tool[] = ["polygon", "polyline", "cloud", "measurePerimeter", "measureArea"];
 const CLOSED_POLY_TOOLS: Tool[] = ["polygon", "cloud", "measureArea"];
 const DRAW_TOOLS: Tool[] = [...DRAG_TOOLS, ...CLICK_TOOLS, ...POLY_TOOLS, "eraser"];
+/** Outils qui se tracent : au doigt, ils ne doivent pas faire défiler la page. */
+const isTraced = (tool: Tool) => DRAG_TOOLS.includes(tool) || !!fieldKindOf(tool);
 const MARKUP_TOOLS: Tool[] = ["highlight", "underline", "strikeout", "replace"];
 const MARK_SHAPES: Partial<Record<Tool, MarkShape>> = { check: "check", cross: "cross", dot: "dot" };
 /** Rayon de la gomme, en pixels d'écran. */
@@ -102,7 +107,7 @@ type Drag =
   | { kind: "move"; ids: string[]; start: Point; startClient: Point; delta: Point; moved: boolean }
   | { kind: "resize"; id: string; handle: Handle; start: Point; origin: Annotation; preview: Annotation }
   | { kind: "vertex"; id: string; index: number; origin: Annotation; preview: Annotation }
-  | { kind: "create"; tool: Tool; start: Point; current: Point; points: Point[]; shift: boolean }
+  | { kind: "create"; tool: Tool; start: Point; current: Point; points: InkPoint[]; shift: boolean }
   | { kind: "erase"; last: Point; key: string }
   | { kind: "zone"; tool: Tool; start: Point; current: Point; startClient: Point; /** Rectangle tracé (pas de sélection de texte). */ box?: boolean };
 
@@ -156,6 +161,9 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
+  /** Pointeur qui mène le geste en cours (souris, stylet ou doigt). */
+  const pointer = useRef<{ id: number; type: string } | null>(null);
+  const lastClick = useRef<LastClick | null>(null);
   const [poly, setPoly] = useState<PolyDraft | null>(null);
   const polyRef = useRef<PolyDraft | null>(null);
   polyRef.current = poly;
@@ -256,7 +264,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
               next.push(a);
               continue;
             }
-            const paths = erasePaths(a.paths, from, to, radius);
+            const paths = erasePaths(a.paths, from, to, radius, a.width);
             if (paths === a.paths) {
               next.push(a);
               continue;
@@ -326,12 +334,26 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
     if (!el || !interactive) return;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || locked) return;
+      const eraserEnd = isEraserEnd(e);
+      if ((e.button !== 0 && !eraserEnd) || locked) return;
       const target = e.target as HTMLElement;
       if (target.closest('[contenteditable="true"], textarea, input, select, .note-editor, .form-layer')) return;
       const p = toBase(e.clientX, e.clientY);
       const app = useApp.getState();
-      const currentTool = app.tool;
+      const currentTool = eraserEnd ? "eraser" : app.tool;
+
+      const drawing = currentTool === "eraser" || isTraced(currentTool);
+      // Doigts et paume ne dessinent pas quand un stylet sert : le navigateur fait défiler la page.
+      if (drawing && isPalm(e)) return;
+      if (dragRef.current && pointer.current !== null && pointer.current.id !== e.pointerId) {
+        // Second contact pendant un geste : ignoré, sauf le stylet qui remplace la paume.
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.pointerType !== "pen" || pointer.current.type !== "touch") return;
+        dragRef.current = null;
+        setDrag(null);
+      }
+      pointer.current = { id: e.pointerId, type: e.pointerType };
 
       // Poignées de redimensionnement et sommets.
       const handleEl = target.closest<HTMLElement>("[data-handle]");
@@ -393,7 +415,13 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         e.preventDefault();
         e.stopPropagation();
         window.getSelection()?.removeAllRanges();
-        if (e.detail >= 2 && hasPopup(hit)) {
+        const twice = isSecondClick(lastClick, hit.id, e);
+        if (twice && hit.type === "math") {
+          app.updateTab(tabId, { selection: [hit.id] });
+          openMath(tabId, hit.id);
+          return;
+        }
+        if (twice && hasPopup(hit)) {
           // Double-clic : modifier le texte, la note ou le commentaire.
           app.updateTab(tabId, { selection: [hit.id] });
           useApp.setState({ editingId: hit.id });
@@ -460,7 +488,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         e.preventDefault();
         e.stopPropagation();
         window.getSelection()?.removeAllRanges();
-        setDrag({ kind: "create", tool: currentTool, start: p, current: p, points: [p], shift: e.shiftKey });
+        setDrag({ kind: "create", tool: currentTool, start: p, current: p, points: [inkPoint(p, e)], shift: e.shiftKey });
         return;
       }
 
@@ -528,7 +556,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
     if (!dragging) return;
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
-      if (!d) return;
+      if (!d || (pointer.current && pointer.current.id !== e.pointerId)) return;
       const p = toBase(e.clientX, e.clientY);
       switch (d.kind) {
         case "move": {
@@ -546,7 +574,8 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         }
         case "create": {
           const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
-          const points = d.tool === "ink" ? [...d.points, ...(events.length ? events.map((ev) => toBase(ev.clientX, ev.clientY)) : [p])] : d.points;
+          const points = d.points;
+          if (d.tool === "ink") for (const ev of events.length ? events : [e]) points.push(inkPoint(toBase(ev.clientX, ev.clientY), ev, points[points.length - 1]));
           setDrag({ ...d, current: p, points, shift: e.shiftKey });
           break;
         }
@@ -560,21 +589,26 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
       }
     };
     const onUp = (e: PointerEvent) => {
+      if (pointer.current && pointer.current.id !== e.pointerId) return;
       const d = dragRef.current;
       setDrag(null);
       if (d) void finishDrag(d, e);
+    };
+    // Geste repris par le système (défilement au doigt, paume détectée) : rien n'est créé.
+    const onCancel = (e: PointerEvent) => {
+      if (!pointer.current || pointer.current.id === e.pointerId) setDrag(null);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setDrag(null);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
     };
   }, [dragging, toBase, finishDrag, erase]);
@@ -604,7 +638,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
   const popup = interactive && editingId ? shown.find((a) => a.id === editingId && a.type !== "text") : undefined;
 
   return (
-    <div className="annotation-layer" style={{ width, height, pointerEvents: capturing ? "auto" : "none", cursor }} aria-hidden={annotations.length === 0}>
+    <div className="annotation-layer" data-traced={capturing && (isTraced(tool) || tool === "eraser") ? "" : undefined} style={{ width, height, pointerEvents: capturing ? "auto" : "none", cursor }} aria-hidden={annotations.length === 0}>
       <div style={baseStyle}>
         <svg width={page.width} height={page.height} style={{ position: "absolute", overflow: "visible" }} aria-hidden="true">
           {shown.map((a) => (
@@ -633,9 +667,27 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
 // Création
 // ---------------------------------------------------------------------------------------------
 
+interface LastClick {
+  id: string;
+  at: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * Second clic rapproché sur la même annotation. « pointerdown » ne compte pas les clics (son
+ * `detail` vaut toujours 0) : le précédent est donc retenu ici.
+ */
+function isSecondClick(last: { current: LastClick | null }, id: string, e: PointerEvent): boolean {
+  const previous = last.current;
+  const twice = !!previous && previous.id === id && e.timeStamp - previous.at < 500 && Math.hypot(e.clientX - previous.x, e.clientY - previous.y) < (e.pointerType === "mouse" ? 6 : 20);
+  last.current = twice ? null : { id, at: e.timeStamp, x: e.clientX, y: e.clientY };
+  return twice;
+}
+
 /** Annotations dont le double-clic ouvre un éditeur (texte, note ou commentaire). */
 function hasPopup(a: Annotation): boolean {
-  return a.type !== "image" && a.type !== "mark" && a.type !== "redact" && a.type !== "field";
+  return a.type !== "image" && a.type !== "math" && a.type !== "mark" && a.type !== "redact" && a.type !== "field";
 }
 
 function constrain(start: Point, current: Point, square: boolean): Rect {
@@ -655,6 +707,12 @@ function dedupePoints(points: Point[], tolerance: number): Point[] {
     if (!out.length || distance(out[out.length - 1], p) > tolerance) out.push(p);
   }
   return out;
+}
+
+/** Point d'un tracé, avec la pression s'il vient d'un stylet. */
+function inkPoint(at: Point, e: PointerEvent, previous?: InkPoint): InkPoint {
+  if (e.pointerType !== "pen" || !usePrefs.getState().penPressure) return at;
+  return { ...at, p: smoothPressure(previous?.p, e.pressure) };
 }
 
 /** Boîte de base dont l'aspect affiché correspond au rectangle tracé (page pivotée comprise). */
@@ -824,8 +882,7 @@ function createFromDrag(tabId: string, page: PageModel, d: CreateDrag, s: number
   if (!draft) return;
   switch (draft.type) {
     case "ink": {
-      const points = d.points.length > 2 ? simplifyPath(d.points, 0.35) : d.points;
-      addAnnotation(tabId, { ...draft, ...base, paths: [points] }, false);
+      addAnnotation(tabId, { ...draft, ...base, paths: [simplifyInk(d.points, draft.width)] }, false);
       return;
     }
     case "rect":
@@ -890,6 +947,9 @@ function createFromClick(tabId: string, page: PageModel, tool: Tool, p: Point, h
       useApp.setState({ editingId: box.id });
       return;
     }
+    case "place":
+      placeAt(tabId, page, p);
+      return;
     case "check":
     case "cross":
     case "dot": {
@@ -1047,6 +1107,8 @@ function resizePreview(a: Annotation, handle: Handle, dx: number, dy: number, sh
   switch (a.type) {
     case "field":
       return { ...a, rect: resizeRotatedBox(a.rect, a.rotation, handle, dx, dy, isToggle(a.kind) ? !shift : shift) };
+    case "math":
+      return { ...a, rect: resizeRotatedBox(a.rect, a.rotation, handle, dx, dy, true) };
     case "text":
     case "image":
     case "stamp": {
@@ -1114,7 +1176,7 @@ function SelectionFrame({ a, scale, single }: { a: Annotation; scale: number; si
   ));
   if (lineLike && vertexHandles) return <>{vertexHandles}</>;
 
-  const boxed = a.type === "text" || a.type === "image" || a.type === "stamp" || a.type === "field";
+  const boxed = a.type === "text" || a.type === "image" || a.type === "math" || a.type === "stamp" || a.type === "field";
   const frameRect = boxed ? a.rect : (editableRect(a) ?? annotationBounds(a));
   const pad = boxed ? 0 : 3 / scale;
   const style: CSSProperties = {
@@ -1130,7 +1192,8 @@ function SelectionFrame({ a, scale, single }: { a: Annotation; scale: number; si
       <div className="selection-frame" style={style}>
         {single &&
           isResizable(a) &&
-          HANDLES.map((h) => (
+          // Une équation garde ses proportions et peut être petite : ses coins suffisent.
+          HANDLES.filter((h) => a.type !== "math" || h.length === 2).map((h) => (
             <div
               key={h}
               data-handle={h}

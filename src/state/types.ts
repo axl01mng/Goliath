@@ -108,9 +108,14 @@ export interface MarkupAnnotation extends AnnotationBase {
   replace?: boolean;
 }
 
+/** Point d'un tracé. `p` : pression du stylet (0 à 1) ; absente, le trait a une épaisseur constante. */
+export interface InkPoint extends Point {
+  p?: number;
+}
+
 export interface InkAnnotation extends AnnotationBase {
   type: "ink";
-  paths: Point[][];
+  paths: InkPoint[][];
   color: string;
   width: number;
   opacity: number;
@@ -180,6 +185,19 @@ export interface ImageAnnotation extends AnnotationBase {
   opacity: number;
 }
 
+/** Équation : contours prêts à dessiner, et formule LaTeX pour la modifier. */
+export interface MathAnnotation extends AnnotationBase {
+  type: "math";
+  rect: Rect;
+  rotation: Rotation;
+  latex: string;
+  /** Contours de la formule (voir features/math/path.ts), dans une boîte de box.w × box.h. */
+  path: string;
+  box: { w: number; h: number };
+  color: string;
+  opacity: number;
+}
+
 /** Polygone, polyligne ou nuage (polygone aux bords en arcs). */
 export interface PolyAnnotation extends AnnotationBase {
   type: "polygon" | "polyline" | "cloud";
@@ -226,6 +244,8 @@ export interface StampAnnotation extends AnnotationBase {
   detail?: string;
   color: string;
   opacity: number;
+  /** Note de correction : « total » ou identifiant de la question. Le libellé suit le barème. */
+  grade?: string;
 }
 
 export type MarkShape = "check" | "cross" | "dot";
@@ -306,6 +326,7 @@ export type Annotation =
   | NoteAnnotation
   | TextAnnotation
   | ImageAnnotation
+  | MathAnnotation
   | PolyAnnotation
   | MeasureAnnotation
   | StampAnnotation
@@ -319,6 +340,23 @@ export type AnnotationType = Annotation["type"];
 export type FormValue = string | boolean | string[];
 
 /** Calque de modifications d'un document : c'est lui que l'historique annule et rétablit. */
+/** Question du barème. Points à null : pas encore notée. Maximum à 0 : bonus ou malus. */
+export interface GradingRow {
+  id: string;
+  label: string;
+  max: number;
+  points: number | null;
+}
+
+/** Barème de correction d'une copie. */
+export interface Grading {
+  rows: GradingRow[];
+  /** Note ramenée sur ce total (null : total des points du barème). */
+  outOf: number | null;
+  /** Arrondi de la note finale, en points. */
+  step: number;
+}
+
 export interface DocModel {
   pages: PageModel[];
   annotations: Annotation[];
@@ -328,6 +366,8 @@ export interface DocModel {
    * n'ont plus d'annotation ont été supprimés.
    */
   takenFields?: string[];
+  /** Barème de la copie, s'il y en a un. */
+  grading?: Grading;
   /**
    * Protection appliquée à l'enregistrement (celle du fichier, ou une nouvelle). Null ou absente :
    * document ordinaire. Contient la clé : à n'écrire sur le disque que dans une session chiffrée.
@@ -353,6 +393,8 @@ export interface ViewState {
   page: number;
   scrollTop: number;
   scrollLeft: number;
+  /** La page a changé hors de la visionneuse (lecture facile) : y aller au retour. */
+  moved?: boolean;
 }
 
 export interface TabError {
@@ -423,6 +465,7 @@ export type Tool =
   | "callout"
   | "editText"
   | "stamp"
+  | "place"
   | "check"
   | "cross"
   | "dot"

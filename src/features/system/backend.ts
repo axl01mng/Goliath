@@ -108,8 +108,12 @@ async function registerBrowserFiles(files: File[]): Promise<string[]> {
 }
 
 /** Rend un fichier déposé dans la page accessible au repli navigateur. */
-export async function registerDroppedFiles(files: File[]): Promise<string[]> {
-  return registerBrowserFiles(files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf"));
+export async function registerDroppedFiles(files: File[]): Promise<{ pdfs: string[]; images: string[] }> {
+  const isPdf = (f: File) => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+  return {
+    pdfs: await registerBrowserFiles(files.filter(isPdf)),
+    images: await registerBrowserFiles(files.filter((f) => !isPdf(f) && f.type.startsWith("image/"))),
+  };
 }
 
 function download(bytes: Uint8Array, name: string) {
@@ -151,6 +155,11 @@ export const backend = {
       return path ?? null;
     }
     return call("pick_image_dialog", { title });
+  },
+
+  async pickImagesDialog(title?: string): Promise<string[]> {
+    if (!isTauri()) return registerBrowserFiles(await pickBrowserFiles("image/*", true));
+    return call("pick_images_dialog", { title });
   },
 
   async readPdf(path: string, remember = true): Promise<Uint8Array> {

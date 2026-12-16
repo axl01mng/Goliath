@@ -4,6 +4,7 @@
  */
 import { memo, type CSSProperties } from "react";
 import { arrowHead, smoothPathD } from "../../lib/geometry";
+import { hasPressure, inkOutline } from "./ink";
 import { assetUrl } from "../../lib/image";
 import { usePrefs } from "../../state/prefs";
 import { getAsset } from "../../state/registry";
@@ -217,9 +218,13 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
     case "ink":
       return (
         <g fill="none" stroke={a.color} strokeWidth={a.width} strokeLinecap="round" strokeLinejoin="round" opacity={a.opacity}>
-          {a.paths.map((p, i) => (
-            <path key={i} d={p.length === 1 ? `M${p[0].x} ${p[0].y}h0.01` : smoothPathD(p)} />
-          ))}
+          {a.paths.map((p, i) =>
+            hasPressure(p) ? (
+              <path key={i} d={toSvgPath(inkOutline(p, a.width))} fill={a.color} stroke="none" />
+            ) : (
+              <path key={i} d={p.length === 1 ? `M${p[0].x} ${p[0].y}h0.01` : smoothPathD(p)} />
+            ),
+          )}
         </g>
       );
     case "rect":
@@ -294,6 +299,11 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
       return <StampShape a={a} />;
     case "field":
       return <FieldShape a={a} />;
+    case "math": {
+      const { x, y, w, h } = a.rect;
+      const turn = a.rotation ? `rotate(${a.rotation} ${x + w / 2} ${y + h / 2}) ` : "";
+      return <path d={a.path} fill={a.color} opacity={a.opacity} transform={`${turn}translate(${x} ${y}) scale(${w / a.box.w} ${h / a.box.h})`} />;
+    }
     case "image": {
       const asset = getAsset(tabId, a.assetId);
       const cx = a.rect.x + a.rect.w / 2;

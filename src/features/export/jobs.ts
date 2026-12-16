@@ -7,6 +7,7 @@ import { paintJpeg } from "./jpegPainter";
 import { decryptPdf, encryptPdf, type DecryptResult } from "../security/pdfCrypt";
 import type { PdfSecurity } from "../security/security";
 import { redactPdf, type RedactInput, type RedactPage, type RedactResult } from "./redactPdf";
+import { photosToPdf, type PhotoPage } from "../photos/toPdf";
 import { splitPdf } from "./split";
 
 export type JobRequest =
@@ -17,7 +18,8 @@ export type JobRequest =
   | { op: "locate"; bytes: Uint8Array; pages: RedactPage[]; query: LocateQuery }
   | { op: "compare"; a: CompareSide; b: CompareSide }
   | { op: "decrypt"; bytes: Uint8Array; password?: string; known?: PdfSecurity }
-  | { op: "encrypt"; bytes: Uint8Array; security: PdfSecurity };
+  | { op: "encrypt"; bytes: Uint8Array; security: PdfSecurity }
+  | { op: "photos"; pages: PhotoPage[] };
 
 export interface SplitResult {
   files: Uint8Array[];
@@ -57,6 +59,10 @@ export async function runJob(request: JobRequest): Promise<{ result: JobResponse
     }
     case "encrypt": {
       const result = await encryptPdf(request.bytes, request.security);
+      return { result, transfer: [result.buffer as ArrayBuffer] };
+    }
+    case "photos": {
+      const result = await photosToPdf(request.pages);
       return { result, transfer: [result.buffer as ArrayBuffer] };
     }
     case "compare":

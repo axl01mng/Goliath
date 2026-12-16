@@ -1,0 +1,25 @@
+/* Polices de la lecture facile (licence OFL), servies avec l'application. */
+@font-face {
+  font-family: "Lexend";
+  font-display: swap;
+  font-weight: 400;
+  src: url("@fontsource/lexend/files/lexend-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Lexend";
+  font-display: swap;
+  font-weight: 700;
+  src: url("@fontsource/lexend/files/lexend-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "OpenDyslexic";
+  font-display: swap;
+  font-weight: 400;
+  src: url("@fontsource/opendyslexic/files/opendyslexic-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "OpenDyslexic";
+  font-display: swap;
+  font-weight: 700;
+  src: url("@fontsource/opendyslexic/files/opendyslexic-latin-700-normal.woff2") format("woff2");
+}

@@ -61,6 +61,8 @@ import type {
 } from "../../state/types";
 import { cloudRadius, NOTE_SIZE } from "../annotations/geometry";
 import { labelAnchor, MEASURE_FONT_SIZE, measureLabel } from "../annotations/measure";
+import { hasPressure, inkOutline } from "../annotations/ink";
+import { pathSegments } from "../math/path";
 import { calloutLine, caretPath, cloudPath, markPath, markStrokeWidth, openArrowHead, polyPath, type PathSeg } from "../annotations/shapes";
 import { stampLayout } from "../annotations/stamps";
 import { applyMatrix, boxLocalMatrix, invert, multiply, rotatedBounds, type Matrix } from "./coords";
@@ -780,11 +782,12 @@ export async function paintAnnotation(
       body.push(
         setGraphicsState(sink.extGState(res.graphicsState(opacity, false))),
         setStrokingRgbColor(...rgb(a.color)),
+        setFillingRgbColor(...rgb(a.color)),
         setLineWidth(a.width),
         setLineCap(LineCapStyle.Round),
         setLineJoin(LineJoinStyle.Round),
       );
-      for (const path of a.paths) body.push(...smoothPathOps(path), stroke());
+      for (const path of a.paths) body.push(...(hasPressure(path) ? [...pathOps(inkOutline(path, a.width)), fill()] : [...smoothPathOps(path), stroke()]));
       break;
     }
     case "rect":
@@ -884,6 +887,16 @@ export async function paintAnnotation(
       break;
     case "text":
       body.push(...(await textOps(a, res, sink)));
+      break;
+    case "math":
+      body.push(
+        setGraphicsState(sink.extGState(res.graphicsState(opacity, false))),
+        setFillingRgbColor(...rgb(a.color)),
+        concatTransformationMatrix(...boxLocalMatrix(a.rect, a.rotation)),
+        // Le repère de la boîte monte ; celui de la formule descend.
+        ...pathOps(pathSegments(a.path, a.rect.w / a.box.w, -a.rect.h / a.box.h, 0, a.rect.h)),
+        fill(),
+      );
       break;
     case "image": {
       const img = await res.image(a.assetId);

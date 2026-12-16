@@ -4,6 +4,8 @@ import { useT } from "../i18n";
 import { useApp } from "../state/store";
 import type { Tab } from "../state/types";
 import { Button, cx, IconButton, Spinner } from "../components/ui";
+import { EasyReadView } from "../features/easyread/EasyReadView";
+import { ReadingRuler } from "../features/easyread/ReadingRuler";
 import { openOcr } from "../features/ocr/open";
 import { PasswordField } from "../features/security/SecurityDialogs";
 import { discardTab, retryTab, submitPassword } from "../features/system/documents";
@@ -210,6 +212,7 @@ function SearchResults() {
 export function DocumentArea({ tab }: { tab: Tab }) {
   const t = useT();
   const searchOpen = useApp((s) => s.search.open);
+  const easyRead = useApp((s) => s.easyRead);
   if (tab.status === "loading") {
     return (
       <div className="viewer flex h-full items-center justify-center">
@@ -222,7 +225,16 @@ export function DocumentArea({ tab }: { tab: Tab }) {
   return (
     <div className={cx("relative flex h-full min-h-0 flex-col")}>
       {searchOpen && <SearchBar tab={tab} />}
-      <Viewer key={tab.id} tab={tab} />
+      {easyRead ? (
+        <ErrorBoundary key={`easy-${tab.id}`}>
+          <EasyReadView tab={tab} />
+        </ErrorBoundary>
+      ) : (
+        <>
+          <Viewer key={tab.id} tab={tab} />
+          <ReadingRuler />
+        </>
+      )}
     </div>
   );
 }

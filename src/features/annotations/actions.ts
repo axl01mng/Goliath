@@ -4,7 +4,7 @@ import { CSS_UNITS, displayToBase, rotatedSize } from "../../lib/geometry";
 import { usePrefs } from "../../state/prefs";
 import { addAsset } from "../../state/registry";
 import { getTab, toolStyle, useApp } from "../../state/store";
-import type { Annotation, ImageAsset, PageModel, Point, Rect, Rotation, TextAnnotation, Tool } from "../../state/types";
+import type { Annotation, ImageAsset, PageModel, Point, Rect, Rotation, Tab, TextAnnotation, Tool } from "../../state/types";
 import { TEXT_PADDING, LINE_HEIGHT } from "../export/text";
 import { detachedField, fieldsOf, uniqueName } from "../forms/fields";
 import { nameInFile } from "../forms/forms";
@@ -174,6 +174,13 @@ function visibleCenter(pageIndex: number, page: PageModel, zoom: number): Point 
   return clientToBase(page, zoom, r, (left + right) / 2, (top + bottom) / 2);
 }
 
+/** Boîte de cette taille au centre de la partie visible, droite à l'écran et entière sur la page. */
+export function centeredBox(tab: Tab, page: PageModel, w: number, h: number): { rect: Rect; rotation: Rotation } {
+  const rotation = uprightRotation(page);
+  const c = visibleCenter(tab.model.pages.indexOf(page), page, tab.view.zoom);
+  return { rect: keepInPage({ x: c.x - w / 2, y: c.y - h / 2, w, h }, rotation, page), rotation };
+}
+
 /** Insère une image (ou une signature) au centre de la partie visible de la page courante. */
 export function insertImage(tabId: string, asset: ImageAsset, signature: boolean): string | null {
   const tab = getTab(tabId);
@@ -191,17 +198,10 @@ export function insertImage(tabId: string, asset: ImageAsset, signature: boolean
     h = maxH;
     w = h * ratio;
   }
-  const rotation = uprightRotation(page);
-  const c = visibleCenter(tab.model.pages.indexOf(page), page, tab.view.zoom);
-  // Boîte entièrement sur la page (côtés échangés si l'image est tournée d'un quart de tour).
-  const [bw, bh] = rotation % 180 === 0 ? [w, h] : [h, w];
-  const cx = Math.min(Math.max(c.x, bw / 2), page.width - bw / 2);
-  const cy = Math.min(Math.max(c.y, bh / 2), page.height - bh / 2);
   const annotation: Annotation = {
     ...newAnnotationBase(page.id),
     type: "image",
-    rect: { x: cx - w / 2, y: cy - h / 2, w, h },
-    rotation,
+    ...centeredBox(tab, page, w, h),
     assetId: asset.id,
     signature,
     opacity: 1,

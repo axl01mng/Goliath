@@ -12,11 +12,12 @@ import {
   pageAnnotations,
   pageTexts,
 } from "../../test/pdfFixtures";
+import { mathOutline, type MathOutline } from "../math/outline";
 import { annotationBounds } from "../annotations/geometry";
 import { applyMatrix, pageMatrix } from "./coords";
 import { exportPdf, type ExportInput } from "./exportPdf";
 import { BASELINE_OFFSET, TEXT_PADDING } from "./text";
-import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, stripGoliathEdits } from "./goliathData";
+import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, parseEdits, stripGoliathEdits } from "./goliathData";
 import { runJob, type SplitResult } from "./jobs";
 
 const PNG = makePng(24, 16);
@@ -425,6 +426,32 @@ describe("exportPdf — outils de commentaire", () => {
     expect(text).toContain("APPROUV");
     expect(text).toContain("Voir ici");
     expect(text).toContain("2 m");
+  });
+});
+
+describe("exportPdf — équations", () => {
+  const equation = (pageId: string, over: object = {}) => {
+    const outline = mathOutline("\\frac{1}{2}") as MathOutline;
+    return { id: "eq", pageId, type: "math", rect: { x: 60, y: 80, w: 24, h: 40 }, rotation: 0, latex: "\\frac{1}{2}", path: outline.d, box: { w: outline.w, h: outline.h }, color: "#1d4ed8", opacity: 1, ...over } as Annotation;
+  };
+
+  it("écrit l'équation en tracés et la retrouve modifiable", async () => {
+    const src = await makePdf(1);
+    const base = await modelFor(src);
+    const annotations = [equation(base.pages[0].id)];
+    const { bytes, warnings } = await exportPdf(input({ base: src }, { ...base, annotations }));
+    expect(warnings).toEqual([]);
+    const [annots] = await pageAnnotations(bytes);
+    expect(annots.map((a: { subtype: string }) => a.subtype)).toEqual(["Stamp"]);
+    const restored = (await stripGoliathEdits(bytes))!.edits.annotations;
+    expect(restored).toMatchObject([{ id: "eq", latex: "\\frac{1}{2}", box: annotations[0].type === "math" ? annotations[0].box : null }]);
+  });
+
+  it("écarte une équation au contenu suspect", async () => {
+    const file = (a: object) => new TextEncoder().encode(JSON.stringify({ format: "goliath-edits", version: 1, annotations: [{ ...a, pageIndex: 0 }], assets: {} }));
+    const read = (over: object) => parseEdits(file(equation("p", over)))?.annotations.length;
+    expect(read({})).toBe(1);
+    for (const bad of [{ path: "M0 0<b>" }, { path: 3 }, { box: { w: 0, h: 5 } }, { box: null }, { latex: null }]) expect(read(bad)).toBe(0);
   });
 });
 

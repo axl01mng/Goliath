@@ -286,6 +286,15 @@ select,
   overflow: visible;
 }
 
+/* Outils qui se tracent : le doigt dessine. Avec un stylet, il fait défiler la page. */
+.annotation-layer[data-traced] {
+  touch-action: none;
+}
+
+:root[data-pen="away"] .annotation-layer[data-traced] {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
 .annotation-layer .hit {
   pointer-events: auto;
   cursor: pointer;
@@ -390,6 +399,164 @@ select,
 .thumb canvas {
   display: block;
   background: #fff;
+}
+
+/* Éditeur d'équations */
+.math-host .math-input {
+  display: block;
+  min-height: 76px;
+  padding: 12px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--app-bg);
+  color: var(--text);
+  font-size: 28px;
+  --caret-color: var(--focus);
+  --selection-background-color: #c7d2fe;
+  --selection-color: #1e1b4b;
+  --contains-highlight-background-color: transparent;
+  --placeholder-color: var(--focus);
+}
+.math-host .math-input:focus-within {
+  border-color: var(--focus);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent);
+}
+.math-host .math-input::part(virtual-keyboard-toggle),
+.math-host .math-input::part(menu-toggle) {
+  display: none;
+}
+
+/* Lecture facile */
+.easy-paper-cream {
+  background: #fbf4e2;
+  color: #2a2620;
+}
+.easy-paper-white {
+  background: #ffffff;
+  color: #1f2430;
+}
+.easy-paper-blue {
+  background: #e3eefb;
+  color: #1c2733;
+}
+.easy-paper-dark {
+  background: #1d2027;
+  color: #e9e4d8;
+}
+.easy-font-lexend {
+  font-family: "Lexend", Verdana, sans-serif;
+}
+.easy-font-opendyslexic {
+  font-family: "OpenDyslexic", Verdana, sans-serif;
+}
+.easy-font-simple {
+  font-family: Verdana, "DejaVu Sans", Arial, sans-serif;
+}
+.easy-read:focus-visible {
+  outline: none;
+}
+.easy-read {
+  font-variant-ligatures: none;
+  hyphens: none;
+}
+.easy-spacing-normal {
+  line-height: 1.55;
+}
+.easy-spacing-large {
+  line-height: 1.85;
+  letter-spacing: 0.04em;
+  word-spacing: 0.14em;
+}
+.easy-spacing-xlarge {
+  line-height: 2.2;
+  letter-spacing: 0.1em;
+  word-spacing: 0.3em;
+}
+/* OpenDyslexic est déjà large et espacée : supplément réduit */
+.easy-font-opendyslexic.easy-spacing-large {
+  letter-spacing: 0.01em;
+  word-spacing: 0.04em;
+}
+.easy-font-opendyslexic.easy-spacing-xlarge {
+  letter-spacing: 0.06em;
+  word-spacing: 0.14em;
+}
+.easy-page {
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 1.6em 1.5em 1em;
+  overflow-wrap: anywhere;
+}
+.easy-selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.easy-page > * + * {
+  margin-top: 1em;
+}
+.easy-page > .easy-tight {
+  margin-top: 0.25em;
+}
+.easy-title {
+  font-size: 1.45em;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.easy-subtitle {
+  font-size: 1.15em;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.easy-item {
+  padding-left: 1.3em;
+  text-indent: -1.3em;
+}
+.easy-row {
+  white-space: pre-wrap;
+}
+.easy-spoken {
+  border-radius: 0.2em;
+  background: #ffe58a;
+  color: #1f2430;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.easy-word {
+  border-radius: 0.2em;
+  background: #f7a823;
+}
+.easy-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1em;
+  padding: 1em 0;
+}
+.easy-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 16px 16px 48px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  letter-spacing: normal;
+  word-spacing: normal;
+  line-height: 1.4;
+}
+::highlight(goliath-search) {
+  background-color: #ffd84d;
+  color: #1f2430;
+}
+
+/* Règle de lecture : l'ombre de la bande assombrit tout ce qui l'entoure */
+.reading-ruler-band {
+  position: absolute;
+  inset: 0 0 auto 0;
+  border-block: 2px solid var(--focus);
+  box-shadow: 0 0 0 200vmax rgb(16 19 28 / 46%);
+  will-change: transform;
 }
 
 /* Impression : seules les pages préparées sont imprimées */

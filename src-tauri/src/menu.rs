@@ -73,8 +73,11 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "toggle_sidebar" => tr!("Afficher/masquer les miniatures", "Toggle Thumbnails"),
         "toggle_properties" => tr!("Afficher/masquer les propriétés", "Toggle Properties"),
         "toggle_comments" => tr!("Afficher/masquer les commentaires", "Toggle Comments"),
+        "toggle_grading" => tr!("Correction de copies", "Grading"),
         "presentation" => tr!("Mode présentation", "Presentation Mode"),
         "read_mode" => tr!("Mode lecture", "Reading Mode"),
+        "easy_read" => tr!("Lecture facile", "Easy Reading"),
+        "reading_ruler" => tr!("Règle de lecture", "Reading Ruler"),
         "auto_scroll" => tr!("Défilement automatique", "Automatic Scrolling"),
         "scroll_continuous" => tr!("Défilement continu", "Continuous Scrolling"),
         "scroll_page" => tr!("Page par page", "Single Page"),
@@ -135,6 +138,8 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "redact_search" => tr!("Rechercher et marquer…", "Find and Mark…"),
         "redact_apply" => tr!("Appliquer le caviardage…", "Apply Redactions…"),
         "add_image" => tr!("Insérer une image…", "Insert Image…"),
+        "add_math" => tr!("Équation…", "Equation…"),
+        "photos" => tr!("Photos vers PDF…", "Photos to PDF…"),
         "add_signature" => tr!("Signer…", "Sign…"),
         "merge" => tr!("Fusionner des PDF…", "Merge PDFs…"),
         "ocr" => tr!("Reconnaître le texte (OCR)…", "Recognize Text (OCR)…"),
@@ -195,6 +200,9 @@ pub fn accelerator(key: &str) -> Option<&'static str> {
         "toggle_sidebar" if IS_MAC => "Cmd+Alt+1",
         "toggle_properties" if IS_MAC => "Cmd+Alt+2",
         "toggle_comments" if IS_MAC => "Cmd+Alt+3",
+        "toggle_grading" if IS_MAC => "Cmd+Alt+4",
+        "easy_read" if IS_MAC => "Cmd+Alt+L",
+        "reading_ruler" if IS_MAC => "Cmd+Alt+R",
         "read_mode" if IS_MAC => "Cmd+Ctrl+H",
         "read_mode" => "Ctrl+H",
         "auto_scroll" => "CmdOrCtrl+Shift+H",
@@ -258,6 +266,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let file_menu = {
         let mut b = SubmenuBuilder::new(app, label(lang, "menu_file"))
             .item(&it("new_document")?)
+            .item(&it("photos")?)
             .item(&it("new_window")?)
             .item(&it("open")?)
             .item(&recent_menu)
@@ -357,6 +366,10 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &it("toggle_sidebar")?,
             &it("toggle_properties")?,
             &it("toggle_comments")?,
+            &it("toggle_grading")?,
+            &sep()?,
+            &it("easy_read")?,
+            &it("reading_ruler")?,
             &sep()?,
             &it("read_mode")?,
             &it("auto_scroll")?,
@@ -384,6 +397,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &it("tool_text")?,
             &it("tool_textbox")?,
             &it("tool_callout")?,
+            &it("add_math")?,
             &it("tool_edit_text")?,
             &sep()?,
             &it("tool_stamp")?,
@@ -525,10 +539,10 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 /// Identifiants des commandes du menu (hors fichiers récents et éléments prédéfinis).
 #[cfg(test)]
 const MENU_COMMANDS: &[&str] = &[
-    "about", "preferences", "quit", "new_document", "new_window", "open", "save", "save_as", "save_text",
+    "about", "preferences", "quit", "new_document", "photos", "new_window", "open", "save", "save_as", "save_text",
     "protect", "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
     "delete_selection", "zoom_in", "zoom_out", "zoom_reset", "fit_width", "fit_page", "go_to_page",
-    "toggle_sidebar", "toggle_properties", "toggle_comments", "presentation", "read_mode", "auto_scroll",
+    "toggle_sidebar", "toggle_properties", "toggle_comments", "toggle_grading", "presentation", "read_mode", "easy_read", "reading_ruler", "auto_scroll",
     "scroll_continuous", "scroll_page", "spread_none", "spread_pairs", "spread_cover", "page_theme_normal",
     "page_theme_sepia", "page_theme_night", "toggle_grid", "first_page", "prev_page", "next_page", "last_page",
     "nav_back", "nav_forward", "read_page", "read_document", "read_pause", "read_stop", "tool_select",
@@ -538,7 +552,7 @@ const MENU_COMMANDS: &[&str] = &[
     "tool_polygon", "tool_polyline", "tool_cloud", "tool_check", "tool_cross", "tool_dot",
     "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "tool_form_edit", "tool_form_text",
     "tool_form_check", "tool_form_radio", "tool_form_combo", "tool_form_list", "tool_redact", "redact_search",
-    "redact_apply", "ocr", "compare", "add_image", "add_signature",
+    "redact_apply", "ocr", "compare", "add_image", "add_math", "add_signature",
     "merge", "split", "extract", "insert_blank", "rotate_cw", "rotate_ccw", "duplicate_page", "delete_page",
     "next_tab", "prev_tab", "detach_tab", "shortcuts", "check_updates", "set_default", "recent_clear",
 ];

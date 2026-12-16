@@ -7,6 +7,8 @@ import { t } from "../../i18n";
 import { bootParams, isTauri } from "../../lib/platform";
 import { usePrefs } from "../../state/prefs";
 import { activeTab, isDirty, useApp } from "../../state/store";
+import { startPenTracking } from "../annotations/pen";
+import { openPhotos } from "../photos/open";
 import { ensure } from "../security/access";
 import { flushAll, recoverableSessions, restoreSession, startAutosave } from "./autosave";
 import { backend, registerDroppedFiles, type RecentFile } from "./backend";
@@ -171,6 +173,7 @@ export async function startIntegration(): Promise<() => void> {
   updateTitle();
   cleanups.push(useApp.subscribe(updateTitle));
   cleanups.push(startAutosave());
+  cleanups.push(startPenTracking());
 
   window.addEventListener("keydown", handleKeyDown, { capture: true });
   cleanups.push(() => window.removeEventListener("keydown", handleKeyDown, { capture: true }));
@@ -193,6 +196,7 @@ export async function startIntegration(): Promise<() => void> {
     const unlisteners = await Promise.all([
       win.listen<string>("menu", (e) => runCommand(e.payload, "menu")),
       win.listen<string[]>("files-dropped", (e) => void openPaths(e.payload)),
+      win.listen<string[]>("images-dropped", (e) => openPhotos(e.payload)),
       win.listen<string[]>("open-paths", (e) => void openPaths(e.payload)),
       win.listen("launch-files", () => void openLaunchFiles()),
       win.listen("quit-requested", () => {
@@ -232,8 +236,9 @@ export async function startIntegration(): Promise<() => void> {
     const onDrop = async (e: DragEvent) => {
       e.preventDefault();
       useApp.setState({ dragOver: false });
-      const paths = await registerDroppedFiles([...(e.dataTransfer?.files ?? [])]);
-      await openPaths(paths);
+      const { pdfs, images } = await registerDroppedFiles([...(e.dataTransfer?.files ?? [])]);
+      await openPaths(pdfs);
+      if (images.length) openPhotos(images);
     };
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("dragleave", onDragLeave);

@@ -6,8 +6,8 @@
 import { t } from "../../i18n";
 import { usePrefs } from "../../state/prefs";
 import { getTab, toast, useApp } from "../../state/store";
+import { pageBlocks } from "../easyread/pageBlocks";
 import { ocrAction } from "../ocr/open";
-import { pageText } from "./textExport";
 import { goToPage } from "./viewerEvents";
 
 let session = 0;
@@ -61,7 +61,33 @@ export function speechChunks(text: string, max = 220): string[] {
   return out;
 }
 
-function speak(text: string, voice: SpeechSynthesisVoice, rate: number): Promise<void> {
+/** Position des énoncés dans le texte d'un paragraphe, pour suivre la lecture à l'écran. */
+export function chunkRanges(text: string, max?: number): [number, number][] {
+  const ranges: [number, number][] = [];
+  let from = 0;
+  for (const chunk of speechChunks(text, max)) {
+    // Les blancs ont pu être réduits dans l'énoncé : recherche mot à mot.
+    const words = chunk.split(" ");
+    let start = -1;
+    for (const word of words) {
+      const at = text.indexOf(word, from);
+      if (at < 0) continue;
+      if (start < 0) start = at;
+      from = at + word.length;
+    }
+    if (start >= 0) ranges.push([start, from]);
+  }
+  return ranges;
+}
+
+/** Fin du mot qui commence à cette position (le système ne la donne pas toujours). */
+export function wordEnd(text: string, at: number, length?: number): number {
+  if (length) return Math.min(text.length, at + length);
+  const rest = text.slice(at).search(/[\s,.;:!?…»)]/);
+  return rest <= 0 ? text.length : at + rest;
+}
+
+function speak(text: string, voice: SpeechSynthesisVoice, rate: number, onWord: (from: number, to: number) => void): Promise<void> {
   return new Promise((resolve) => {
     const s = synth()!;
     const u = new SpeechSynthesisUtterance(text);
@@ -70,12 +96,18 @@ function speak(text: string, voice: SpeechSynthesisVoice, rate: number): Promise
     u.rate = rate;
     u.onend = () => resolve();
     u.onerror = () => resolve();
+    u.onboundary = (e) => {
+      if (e.name === "word" && e.charIndex < text.length) onWord(e.charIndex, wordEnd(text, e.charIndex, e.charLength));
+    };
     s.speak(u);
   });
 }
 
-/** Lit la page courante, ou le document à partir de la page courante. */
-export async function readAloud(tabId: string, scope: "page" | "document") {
+/**
+ * Lit la page courante, ou le document à partir de la page courante (et du paragraphe indiqué).
+ * La phrase et le mot prononcés sont publiés dans l'état, pour la lecture facile.
+ */
+export async function readAloud(tabId: string, scope: "page" | "document", firstBlock = 0) {
   const s = synth();
   if (!s) {
     toast("error", t("speech.unavailable"));
@@ -102,16 +134,22 @@ export async function readAloud(tabId: string, scope: "page" | "document") {
   let spoken = false;
   for (let i = start; i <= end; i++) {
     if (my !== session) return;
-    const text = await pageText(tabId, i);
+    const blocks = await pageBlocks(tabId, i);
     if (my !== session) return;
-    const chunks = speechChunks(text);
-    if (chunks.length === 0) continue;
+    if (blocks.length === 0) continue;
     if (scope === "document" && i !== start) goToPage({ tabId, page: i });
-    useApp.setState({ reading: { tabId, page: i, paused: false } });
-    for (const chunk of chunks) {
-      await speak(chunk, voice, prefs.speechRate);
-      spoken = true;
-      if (my !== session) return;
+    for (let b = i === start ? firstBlock : 0; b < blocks.length; b++) {
+      const { text } = blocks[b];
+      // En lecture facile, des énoncés plus courts : c'est la phrase lue qui est surlignée.
+      for (const [from, to] of chunkRanges(text, useApp.getState().easyRead ? 110 : undefined)) {
+        const place = { tabId, page: i, block: b, from, to };
+        useApp.setState((s) => ({ reading: { ...place, paused: s.reading?.paused ?? false, word: null } }));
+        await speak(text.slice(from, to), voice, prefs.speechRate, (a, z) => {
+          if (my === session) useApp.setState((s) => (s.reading ? { reading: { ...s.reading, word: [from + a, from + z] } } : {}));
+        });
+        spoken = true;
+        if (my !== session) return;
+      }
     }
   }
   if (my !== session) return;

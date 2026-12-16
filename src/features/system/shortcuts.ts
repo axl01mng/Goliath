@@ -49,6 +49,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "toggle_sidebar", keys: ["Mod+Alt+1"], group: "view", label: "toolbar.sidebar" },
   { id: "toggle_properties", keys: ["Mod+Alt+2"], group: "view", label: "toolbar.properties" },
   { id: "toggle_comments", keys: ["Mod+Alt+3"], group: "view", label: "toolbar.comments" },
+  { id: "toggle_grading", keys: ["Mod+Alt+4"], group: "view", label: "grading.menu" },
   { id: "next_page", keys: ["ArrowRight", "Mod+PageDown"], group: "view", label: "toolbar.nextPage" },
   { id: "prev_page", keys: ["ArrowLeft", "Mod+PageUp"], group: "view", label: "toolbar.prevPage" },
   { id: "first_page", keys: ["Home"], group: "view", label: "view.firstPage" },
@@ -56,6 +57,10 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "nav_back", keys: [pick("Mod+[", "Alt+ArrowLeft")], group: "view", label: "view.navBack", global: true },
   { id: "nav_forward", keys: [pick("Mod+]", "Alt+ArrowRight")], group: "view", label: "view.navForward", global: true },
   { id: "read_mode", keys: [pick("Mod+Ctrl+H", "Mod+H")], group: "view", label: "view.readMode", global: true },
+  { id: "easy_read", keys: ["Mod+Alt+L"], group: "view", label: "easy.title" },
+  { id: "reading_ruler", keys: ["Mod+Alt+R"], group: "view", label: "ruler.title" },
+  { id: "ruler_up", keys: ["Alt+ArrowUp"], group: "view", label: "ruler.up" },
+  { id: "ruler_down", keys: ["Alt+ArrowDown"], group: "view", label: "ruler.down" },
   { id: "auto_scroll", keys: ["Mod+Shift+H"], group: "view", label: "view.autoScroll" },
   { id: "read_page", keys: ["Mod+Shift+V"], group: "view", label: "speech.readPage" },
   { id: "read_document", keys: ["Mod+Shift+B"], group: "view", label: "speech.readDocument" },
@@ -76,6 +81,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "tool_line", keys: ["L"], group: "tools", label: "tool.line" },
   { id: "tool_text", keys: ["T"], group: "tools", label: "tool.text" },
   { id: "tool_textbox", keys: ["X"], group: "tools", label: "tool.textbox" },
+  { id: "add_math", keys: ["Q"], group: "tools", label: "math.menu" },
   { id: "tool_stamp", keys: ["S"], group: "tools", label: "tool.stamp" },
   { id: "tool_eraser", keys: ["Shift+E"], group: "tools", label: "tool.eraser" },
   { id: "tool_measure_distance", keys: ["M"], group: "tools", label: "tool.measureDistance" },
@@ -118,6 +124,7 @@ const CODE_KEYS: Record<string, string[]> = {
   "1": ["Digit1", "Numpad1"],
   "2": ["Digit2", "Numpad2"],
   "3": ["Digit3", "Numpad3"],
+  "4": ["Digit4", "Numpad4"],
   ",": ["Comma"],
 };
 
@@ -199,6 +206,7 @@ export function handleKeyDown(e: KeyboardEvent) {
   for (const { shortcut, combo } of parsed) {
     if (!matches(combo, e)) continue;
     if ((typing || dialogOpen) && !shortcut.global) break;
+    if ((shortcut.id === "ruler_up" || shortcut.id === "ruler_down") && !usePrefs.getState().readingRuler) continue;
     if (ARROW_PAGING.has(shortcut.id) && e.key.startsWith("Arrow") && !arrowPagingAllowed()) continue;
     // En présentation, seules la sortie et la navigation (gérée par la présentation) comptent.
     if (app.presentation && shortcut.id !== "escape" && shortcut.id !== "presentation") break;
@@ -243,6 +251,10 @@ function onEscape() {
   }
   if (app.editingId) {
     useApp.setState({ editingId: null });
+    return;
+  }
+  if (app.easyRead && !app.search.open) {
+    useApp.setState({ easyRead: false });
     return;
   }
   const tab = activeTab();

@@ -5,6 +5,7 @@
  */
 import type { ExportInput, ExportResult } from "./exportPdf";
 import type { CompareResult, CompareSide } from "../compare/compareText";
+import type { PhotoPage } from "../photos/toPdf";
 import type { LocateQuery, LocateResult } from "../redact/locate";
 import type { DecryptResult } from "../security/pdfCrypt";
 import type { PdfSecurity } from "../security/security";
@@ -65,6 +66,11 @@ function run(request: JobRequest): Promise<JobResponse> {
 
 export function exportDocument(input: ExportInput): Promise<ExportResult> {
   return run({ op: "export", input }) as Promise<ExportResult>;
+}
+
+/** Assemble des pages en images (photos redressées) dans un PDF. */
+export function photosDocument(pages: PhotoPage[]): Promise<Uint8Array> {
+  return run({ op: "photos", pages }) as Promise<Uint8Array>;
 }
 
 export function splitDocument(input: ExportInput, groups: number[][]): Promise<SplitResult> {

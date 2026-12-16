@@ -18,7 +18,7 @@ import { goToPage } from "../viewer/viewerEvents";
 
 /** Annotations qui figurent dans la liste (le contenu ajouté au document n'y est pas). */
 export function isComment(a: Annotation): boolean {
-  if (a.type === "image" || a.type === "mark" || a.type === "redact" || a.type === "field") return false;
+  if (a.type === "image" || a.type === "math" || a.type === "mark" || a.type === "redact" || a.type === "field") return false;
   if (a.type === "text" && a.cover) return false;
   return true;
 }

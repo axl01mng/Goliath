@@ -10,8 +10,9 @@ import { getTab, isDirty, toast, useApp } from "../../state/store";
 import type { Annotation, DocModel, PageModel, Tab, TabError, ViewState } from "../../state/types";
 import { decryptDocument, stripEdits } from "../export/client";
 import { GOLIATH_ATTACHMENT, type ImportedEdits } from "../export/goliathData";
+import { GRADE_TOTAL } from "../grading/grading";
 import { blankModel, untitledTitle, type NewDocumentOptions } from "../pages/newDocument";
-import { pagesFromSource, type SourcePageInfo } from "../pages/pageOps";
+import { insertPages, pagesFromSource, type SourcePageInfo } from "../pages/pageOps";
 import { accessFor } from "../security/access";
 import { mayBeEncrypted } from "../security/detect";
 import { allows, type PdfSecurity } from "../security/security";
@@ -159,13 +160,17 @@ export function importEdits(tabId: string, edits: ImportedEdits, pages: PageMode
   for (const asset of edits.assets) {
     void createImageAsset(asset.id, asset.mime, asset.bytes).then((a) => addAsset(tabId, a));
   }
+  // Une note dont la question n'est pas dans le barème importé devient un simple tampon.
+  const targets = new Set([...(edits.grading ? [GRADE_TOTAL] : []), ...(edits.grading?.rows ?? []).map((r) => r.id)]);
   const out: Annotation[] = [];
   for (const stored of edits.annotations) {
     const page = pages[stored.pageIndex];
     if (!page) continue;
     const { pageIndex: _index, ...rest } = stored;
     void _index;
-    out.push({ ...rest, pageId: page.id } as Annotation);
+    const a = { ...rest, pageId: page.id } as Annotation;
+    if (a.type === "stamp" && a.grade !== undefined && !targets.has(a.grade)) delete a.grade;
+    out.push(a);
   }
   return out;
 }
@@ -228,7 +233,7 @@ async function finishLoading(tabId: string, bytes: Uint8Array, path: string | nu
   if (loaded.security) res.vault = loaded.security;
   const pages = pagesFromSource(BASE_KEY, loaded.pages);
   const annotations = loaded.edits ? importEdits(tabId, loaded.edits, pages) : [];
-  const model: DocModel = { pages, annotations, formValues: {}, ...(loaded.security ? { security: loaded.security } : {}) };
+  const model: DocModel = { pages, annotations, formValues: {}, ...(loaded.edits?.grading ? { grading: loaded.edits.grading } : {}), ...(loaded.security ? { security: loaded.security } : {}) };
   const access = loaded.unsupported ? { locked: true, restrictions: null } : accessFor(loaded.security, loaded.owner);
 
   let readOnly = false;
@@ -294,6 +299,31 @@ export async function openBytes(bytes: Uint8Array, title: string, filePath: stri
   useApp.getState().addTab(tab);
   await finishLoading(tab.id, bytes, filePath);
   return tab.id;
+}
+
+/**
+ * Ajoute un PDF que Goliath vient de produire (photos…) : à la fin du document `into`, ou dans un
+ * nouvel onglet, pas encore enregistré. Renvoie l'onglet et le nombre de pages.
+ */
+export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: string | null): Promise<{ tabId: string; pages: number }> {
+  const loaded = await loadSource(bytes);
+  const app = useApp.getState();
+  const target = into ? getTab(into) : undefined;
+  if (into && (target?.status !== "ready" || target.locked)) {
+    await loaded.pdf.loadingTask.destroy();
+    throw new Error(title);
+  }
+  const tab = target ? null : createTab({ title });
+  const tabId = target?.id ?? tab!.id;
+  const res = resources(tabId);
+  const key = `src-${uid()}`;
+  res.sources.set(key, { key, name: title, bytes: loaded.bytes, pdf: loaded.pdf });
+  const pages = pagesFromSource(key, loaded.pages);
+  if (tab) {
+    res.baseKey = key;
+    app.addTab({ ...tab, status: "ready", model: { pages, annotations: [], formValues: {} }, savedModel: null });
+  } else app.edit(tabId, (m) => insertPages(m, pages));
+  return { tabId, pages: pages.length };
 }
 
 /**

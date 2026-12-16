@@ -2,7 +2,7 @@
  * Panneau de propriétés : couleur, épaisseur, police… de l'outil actif ou des annotations
  * sélectionnées.
  */
-import { BringToFront, Copy, Info, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash } from "lucide-react";
+import { BringToFront, Copy, Info, Radical, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash } from "lucide-react";
 import type { ReactNode } from "react";
 import { t as translate, useT, type MessageKey } from "../../i18n";
 import { HIGHLIGHT_PALETTE, PALETTE } from "../../lib/color";
@@ -11,6 +11,7 @@ import { setToolStyle, toolStyle, useApp } from "../../state/store";
 import type { Annotation, FontFamily, LengthUnit, MeasureScale, Tab, TextAlign, Tool, ToolStyle } from "../../state/types";
 import { Button, ColorPicker, cx, IconButton, inputClass, PropertyRow as Row } from "../../components/ui";
 import { FieldProperties } from "../forms/FieldProperties";
+import { mathSize, openMath, resizeMath } from "../math/actions";
 import { isField } from "../forms/fields";
 import { bringToFront, deleteSelection, duplicateSelection, updateAnnotations } from "./actions";
 import { annotationLabel } from "./labels";
@@ -59,6 +60,7 @@ const TOOL_FIELDS: Partial<Record<Tool, Field[]>> = {
   callout: [...TEXT_FIELDS, "border"],
   editText: TEXT_FIELDS,
   stamp: ["stamp", "opacity"],
+  place: TEXT_FIELDS,
   check: ["color", "size"],
   cross: ["color", "size"],
   dot: ["color", "size"],
@@ -101,8 +103,11 @@ function fieldsFor(a: Annotation): Field[] {
       return a.cover ? [...TEXT_FIELDS, "matchFont", "align", "background"] : [...TEXT_FIELDS, "align", "background", "border"];
     case "image":
       return ["opacity"];
+    case "math":
+      return ["size", "color", "opacity"];
     case "stamp":
-      return ["stamp", "opacity", "comment"];
+      // Le libellé d'une note vient du barème.
+      return a.grade !== undefined ? ["color", "opacity", "comment"] : ["stamp", "opacity", "comment"];
     case "mark":
       return ["color"];
     case "caret":
@@ -356,6 +361,7 @@ function valuesOf(a: Annotation): Values {
   if (a.type === "text") Object.assign(v, { font: a.font, size: a.size, bold: a.bold, italic: a.italic, align: a.align, background: a.background });
   if (a.type === "text") v.border = a.border ?? null;
   if (a.type === "text" && a.cover) v.matchFont = a.matchFont !== false;
+  if (a.type === "math") v.size = mathSize(a);
   if (a.type === "note") v.noteText = a.text;
   else v.comment = a.comment ?? "";
   if (a.type === "stamp") Object.assign(v, { stampPreset: a.preset, stampLabel: a.label });
@@ -397,6 +403,10 @@ function applyPatch(a: Annotation, patch: Values): Annotation {
       if (a.type === "measure") next.scale = sanitizeScale(value);
       continue;
     }
+    if (key === "size" && a.type === "math") {
+      next.rect = resizeMath(a, Number(value)).rect;
+      continue;
+    }
     if (key === "border") {
       if (a.type === "text") Object.assign(next, { border: value, borderWidth: a.borderWidth ?? 1 });
       continue;
@@ -407,6 +417,22 @@ function applyPatch(a: Annotation, patch: Values): Annotation {
   if (a.type === "text" && a.cover && !("matchFont" in patch) && ("font" in patch || "bold" in patch || "italic" in patch)) next.matchFont = false;
   next.modifiedAt = Date.now();
   return next as unknown as Annotation;
+}
+
+/** Réglages du stylet, avec l'outil Dessin. */
+function PenOptions() {
+  const t = useT();
+  const prefs = usePrefs();
+  return (
+    <Row label={t("props.pen")}>
+      {(["penPressure", "palmRejection"] as const).map((key) => (
+        <label key={key} className="mb-2 flex gap-2 text-[12.5px] leading-snug">
+          <input type="checkbox" className="mt-0.5 shrink-0 accent-accent-600" checked={prefs[key]} onChange={(e) => prefs.set({ [key]: e.target.checked })} />
+          <span>{t(`props.${key}`)}</span>
+        </label>
+      ))}
+    </Row>
+  );
 }
 
 /** Mode d'emploi affiché pour les outils qui en ont besoin. */
@@ -451,6 +477,11 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
             {t("props.editTextNote")}
           </p>
         )}
+        {selected.length === 1 && first.type === "math" && (
+          <Button className="mb-4 w-full" onClick={() => openMath(tab.id, first.id)} disabled={locked}>
+            <Radical size={14} aria-hidden="true" /> {t("math.edit")}
+          </Button>
+        )}
         <Editor
           fields={fields}
           values={valuesOf(first)}
@@ -486,6 +517,7 @@ export function PropertiesPanel({ tab }: { tab: Tab }) {
         )}
         {TOOL_NOTES[tool] && <p className="mb-4 text-[12px] leading-snug text-[var(--text-muted)]">{t(TOOL_NOTES[tool])}</p>}
         <Editor fields={TOOL_FIELDS[tool]!} values={style} highlight={tool === "highlight"} onChange={(patch) => setToolStyle(tool, patch)} />
+        {tool === "ink" && <PenOptions />}
       </>
     );
   } else {

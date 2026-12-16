@@ -44,7 +44,17 @@ for (const core of ["tesseract-core-lstm", "tesseract-core-simd-lstm"]) {
   cpSync(join(need("tesseract.js-core"), `${core}.wasm.js`), join(target("ocr"), `${core}.wasm.js`));
 }
 cpSync(join(need("tesseract.js-core"), "LICENSE"), join(target("ocr"), "LICENSE.txt"));
-for (const lang of ["fra", "eng"]) {
+for (const lang of ["fra", "eng", "spa", "deu"]) {
   cpSync(join(need(`@tesseract.js-data/${lang}`), "4.0.0_best_int", `${lang}.traineddata.gz`), join(target("ocr"), `${lang}.traineddata.gz`));
 }
 console.log("Moteur de reconnaissance de texte copié dans public/ocr");
+
+// Licences des polices de la lecture facile (OFL) et de l'éditeur d'équations, à livrer avec eux.
+for (const [module, file, name] of [
+  ["@fontsource/lexend", "LICENSE", "lexend"],
+  ["@fontsource/opendyslexic", "LICENSE", "opendyslexic"],
+  ["mathlive", "LICENSE.txt", "mathlive"],
+  ["mathjax-full", "LICENSE", "mathjax"],
+]) {
+  cpSync(join(need(module), file), join(target("licences"), `${name}.txt`));
+}

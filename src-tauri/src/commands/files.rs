@@ -5,13 +5,13 @@ use crate::scope::{allow_dir, allow_file, ensure_allowed};
 use crate::state::AppState;
 use goliath_core::io::{self as core_io, FileInfo};
 use goliath_core::names::{sanitize_file_name, unique_path};
-use goliath_core::pdf::{has_pdf_extension, looks_like_pdf};
+use goliath_core::pdf::{has_pdf_extension, looks_like_pdf, IMAGE_EXTENSIONS};
 use goliath_core::{CoreError, ErrorCode};
 use percent_encoding::percent_decode_str;
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 pub type CmdResult<T> = Result<T, CoreError>;
 
@@ -145,18 +145,38 @@ pub async fn pick_image_dialog<R: Runtime>(
     window: WebviewWindow<R>,
     title: Option<String>,
 ) -> CmdResult<Option<String>> {
-    let mut dialog = app
-        .dialog()
-        .file()
-        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp", "PNG", "JPG", "JPEG"])
-        .set_parent(&window);
-    if let Some(title) = title {
-        dialog = dialog.set_title(title);
-    }
-    let Some(file) = dialog.blocking_pick_file() else { return Ok(None) };
+    let Some(file) = image_dialog(&app, &window, title).blocking_pick_file() else { return Ok(None) };
     let path = file.into_path().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
     allow_file(&app, &path);
     Ok(Some(to_string(&path)))
+}
+
+/// Choix de plusieurs photos à assembler en PDF.
+#[tauri::command]
+pub async fn pick_images_dialog<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    title: Option<String>,
+) -> CmdResult<Vec<String>> {
+    let files = image_dialog(&app, &window, title).blocking_pick_files().unwrap_or_default();
+    let mut paths = Vec::with_capacity(files.len());
+    for file in files {
+        let path = file.into_path().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
+        allow_file(&app, &path);
+        paths.push(to_string(&path));
+    }
+    Ok(paths)
+}
+
+fn image_dialog<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, title: Option<String>) -> FileDialogBuilder<R> {
+    // Certains systèmes distinguent la casse des extensions.
+    let upper: Vec<String> = IMAGE_EXTENSIONS.iter().map(|e| e.to_uppercase()).collect();
+    let extensions: Vec<&str> = IMAGE_EXTENSIONS.iter().copied().chain(upper.iter().map(String::as_str)).collect();
+    let dialog = app.dialog().file().add_filter("Images", &extensions).set_parent(window);
+    match title {
+        Some(title) => dialog.set_title(title),
+        None => dialog,
+    }
 }
 
 /// Lit un PDF choisi par l'utilisateur. Le contenu est renvoyé en binaire (sans JSON).

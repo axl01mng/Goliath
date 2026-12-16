@@ -191,6 +191,7 @@ function annotationSubtype(a: Annotation): string {
     case "text":
       return "FreeText";
     case "image":
+    case "math":
     case "stamp":
       return "Stamp";
     case "mark":
@@ -418,6 +419,9 @@ async function addEditableAnnotation(
     case "image":
       entries.Name = a.signature ? "Signature" : "Image";
       break;
+    case "math":
+      entries.Name = "Equation";
+      break;
   }
   const ref = ctx.register(ctx.obj(entries as never));
   // Pas de page.node.addAnnot : il « normalise » la page et entoure son contenu d'une paire
@@ -525,8 +529,9 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
   // Après un aplatissement, seules les marques de caviardage restent à reprendre.
   const embed = options.embedEdits ?? true;
   const editable = model.annotations.filter((a) => !isEditedText(a) && a.type !== "field" && (!options.flatten || a.type === "redact"));
-  if (embed && editable.length) {
-    const json = serializeEdits({ ...model, annotations: editable }, input.assets);
+  const grading = options.flatten ? undefined : model.grading;
+  if (embed && (editable.length || grading)) {
+    const json = serializeEdits({ ...model, annotations: editable, grading }, input.assets);
     await doc.attach(json, GOLIATH_ATTACHMENT, {
       mimeType: "application/json",
       description: "Goliath — annotations modifiables",

@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import type { OcrLang } from "../features/ocr/engine";
+import { clampRuler, DEFAULT_EASY_READ, normalizeEasyRead, RULER_HEIGHTS, type EasyReadStyle } from "../features/easyread/style";
+import { normalizeRemarks, normalizeTemplates, type GradingTemplate } from "../features/grading/grading";
+import { isOcrLang, type OcrLang } from "../features/ocr/langs";
 import type { Lang } from "../i18n";
 import { isTauri } from "../lib/platform";
 import type { Tool, ToolStyle } from "./types";
@@ -11,7 +13,7 @@ export type SpreadModePref = "none" | "pairs" | "cover";
 /** Couleurs des pages : d'origine, sépia (lecture douce) ou nuit (inversées). */
 export type PageThemePref = "normal" | "sepia" | "night";
 /** Contenu du panneau de droite. */
-export type RightPanelPref = "properties" | "comments";
+export type RightPanelPref = "properties" | "comments" | "grading";
 /** Contenu du panneau de gauche. */
 export type SidebarPanelPref = "thumbs" | "outline" | "attachments" | "layers";
 
@@ -44,6 +46,16 @@ export interface Prefs {
   speechRate: number;
   /** Langue de la reconnaissance de texte (null : celle de l'interface). */
   ocrLang: OcrLang | null;
+  /** Stylet : épaisseur selon la pression ; doigts et paume ignorés pendant l'écriture. */
+  penPressure: boolean;
+  palmRejection: boolean;
+  /** Lecture facile (police, taille, espacement, papier) et règle de lecture. */
+  easyRead: EasyReadStyle;
+  readingRuler: boolean;
+  rulerHeight: number;
+  /** Correction : barèmes gardés, et commentaires réutilisables (null : liste proposée). */
+  gradingTemplates: GradingTemplate[];
+  remarks: string[] | null;
 }
 
 const initialLanguage = (): Lang => {
@@ -72,6 +84,13 @@ export const DEFAULT_PREFS: Prefs = {
   speechVoice: null,
   speechRate: 1,
   ocrLang: null,
+  penPressure: true,
+  palmRejection: true,
+  easyRead: DEFAULT_EASY_READ,
+  readingRuler: false,
+  rulerHeight: RULER_HEIGHTS.default,
+  gradingTemplates: [],
+  remarks: null,
 };
 
 interface PrefsStore extends Prefs {
@@ -108,10 +127,10 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   if (raw.defaultZoom === "width" || raw.defaultZoom === "page") out.defaultZoom = raw.defaultZoom;
   else if (typeof raw.defaultZoom === "number" && raw.defaultZoom >= 0.25 && raw.defaultZoom <= 6) out.defaultZoom = raw.defaultZoom;
   if (typeof raw.saveFolder === "string" || raw.saveFolder === null) out.saveFolder = raw.saveFolder;
-  for (const key of ["flattenOnSave", "autoUpdate", "sidebarOpen", "propertiesOpen"] as const) {
+  for (const key of ["flattenOnSave", "autoUpdate", "sidebarOpen", "propertiesOpen", "penPressure", "palmRejection", "readingRuler"] as const) {
     if (typeof raw[key] === "boolean") out[key] = raw[key];
   }
-  if (raw.rightPanel === "properties" || raw.rightPanel === "comments") out.rightPanel = raw.rightPanel;
+  if (raw.rightPanel === "properties" || raw.rightPanel === "comments" || raw.rightPanel === "grading") out.rightPanel = raw.rightPanel;
   if (raw.sidebarPanel === "thumbs" || raw.sidebarPanel === "outline" || raw.sidebarPanel === "attachments" || raw.sidebarPanel === "layers") out.sidebarPanel = raw.sidebarPanel;
   if (typeof raw.author === "string") out.author = raw.author.slice(0, 120);
   if (raw.toolStyles && typeof raw.toolStyles === "object") out.toolStyles = raw.toolStyles;
@@ -124,7 +143,11 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   }
   if (typeof raw.speechVoice === "string" || raw.speechVoice === null) out.speechVoice = raw.speechVoice;
   if (typeof raw.speechRate === "number" && raw.speechRate >= 0.5 && raw.speechRate <= 2) out.speechRate = raw.speechRate;
-  if (raw.ocrLang === "fra" || raw.ocrLang === "eng" || raw.ocrLang === "fra+eng") out.ocrLang = raw.ocrLang;
+  if (isOcrLang(raw.ocrLang)) out.ocrLang = raw.ocrLang;
+  if (raw.easyRead !== undefined) out.easyRead = normalizeEasyRead(raw.easyRead);
+  if (typeof raw.rulerHeight === "number" && Number.isFinite(raw.rulerHeight)) out.rulerHeight = clampRuler(raw.rulerHeight);
+  out.gradingTemplates = normalizeTemplates(raw.gradingTemplates);
+  out.remarks = normalizeRemarks(raw.remarks);
   return out;
 }
 

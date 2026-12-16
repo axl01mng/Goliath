@@ -10,7 +10,7 @@ mod state;
 mod windows;
 
 use commands::{app as app_cmd, autosave, files, recent};
-use goliath_core::pdf::has_pdf_extension;
+use goliath_core::pdf::{has_image_extension, has_pdf_extension};
 use state::{AppPaths, AppState};
 use std::sync::atomic::Ordering;
 use tauri::{DragDropEvent, Emitter, Manager, RunEvent, Runtime, WindowEvent};
@@ -101,16 +101,20 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                 let app = window.app_handle();
-                let pdfs: Vec<String> = paths
-                    .iter()
-                    .filter(|p| has_pdf_extension(p) && p.is_file())
-                    .map(|p| {
-                        scope::allow_file(app, p);
-                        p.to_string_lossy().into_owned()
-                    })
-                    .collect();
-                if !pdfs.is_empty() {
-                    let _ = app.emit_to(window.label(), "files-dropped", pdfs);
+                let accept = |wanted: fn(&std::path::Path) -> bool| -> Vec<String> {
+                    paths
+                        .iter()
+                        .filter(|p| wanted(p) && p.is_file())
+                        .map(|p| {
+                            scope::allow_file(app, p);
+                            p.to_string_lossy().into_owned()
+                        })
+                        .collect()
+                };
+                for (event, files) in [("files-dropped", accept(has_pdf_extension)), ("images-dropped", accept(has_image_extension))] {
+                    if !files.is_empty() {
+                        let _ = app.emit_to(window.label(), event, files);
+                    }
                 }
             }
             WindowEvent::Destroyed => {
@@ -133,6 +137,7 @@ pub fn run() {
             files::save_pdf_dialog,
             files::pick_folder_dialog,
             files::pick_image_dialog,
+            files::pick_images_dialog,
             files::read_pdf,
             files::read_image,
             files::file_info,

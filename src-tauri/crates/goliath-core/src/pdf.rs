@@ -14,6 +14,17 @@ pub fn has_pdf_extension(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Extensions des images lisibles (photos de copies, images à insérer).
+pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif"];
+
+/// Vrai si le chemin porte l'extension d'une image (sans tenir compte de la casse).
+pub fn has_image_extension(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +51,9 @@ mod tests {
         assert!(has_pdf_extension(Path::new("x.pdf")));
         assert!(!has_pdf_extension(Path::new("x.pdf.txt")));
         assert!(!has_pdf_extension(Path::new("pdf")));
+        assert!(has_image_extension(Path::new("a/IMG_0042.JPG")));
+        assert!(has_image_extension(Path::new("cahier.heic")));
+        assert!(!has_image_extension(Path::new("cahier.pdf")));
+        assert!(!has_image_extension(Path::new("jpg")));
     }
 }

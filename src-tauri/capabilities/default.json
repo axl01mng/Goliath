@@ -17,6 +17,7 @@
     "allow-save-pdf-dialog",
     "allow-pick-folder-dialog",
     "allow-pick-image-dialog",
+    "allow-pick-images-dialog",
     "allow-read-pdf",
     "allow-read-image",
     "allow-file-info",

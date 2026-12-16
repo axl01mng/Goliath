@@ -18,8 +18,10 @@ import {
   decodePDFRawStream,
 } from "pdf-lib";
 import { base64ToBytes, bytesToBase64 } from "../../lib/bytes";
-import type { Annotation, DocModel, ImageAsset } from "../../state/types";
+import type { Annotation, DocModel, Grading, ImageAsset } from "../../state/types";
 import { sanitizeScale } from "../annotations/measure";
+import { normalizeGrading } from "../grading/grading";
+import { isSafePath } from "../math/path";
 import { collectGarbage } from "./gc";
 import type { AssetInput } from "./painter";
 
@@ -34,6 +36,7 @@ interface EditsFile {
   version: 1;
   annotations: StoredAnnotation[];
   assets: Record<string, { mime: ImageAsset["mime"]; data: string }>;
+  grading?: Grading;
 }
 
 export function serializeEdits(model: DocModel, assets: Record<string, AssetInput>): Uint8Array {
@@ -53,6 +56,7 @@ export function serializeEdits(model: DocModel, assets: Record<string, AssetInpu
     format: FORMAT,
     version: 1,
     annotations,
+    ...(model.grading ? { grading: model.grading } : {}),
     assets: Object.fromEntries(
       [...used].filter((id) => assets[id]).map((id) => [id, { mime: assets[id].mime as ImageAsset["mime"], data: bytesToBase64(assets[id].bytes) }]),
     ),
@@ -61,12 +65,19 @@ export function serializeEdits(model: DocModel, assets: Record<string, AssetInpu
 }
 
 const KNOWN_TYPES = new Set<string>([
-  "highlight", "underline", "strikeout", "ink", "rect", "ellipse", "arrow", "line", "note", "text", "image",
+  "highlight", "underline", "strikeout", "ink", "rect", "ellipse", "arrow", "line", "note", "text", "image", "math",
   "polygon", "polyline", "cloud", "measure", "stamp", "mark", "caret",
   "redact",
 ]);
 
 const isPoint = (p: unknown): boolean => !!p && typeof p === "object" && Number.isFinite((p as { x: unknown }).x) && Number.isFinite((p as { y: unknown }).y);
+
+/** Équation lue dans un fichier : contours sûrs, boîte et formule utilisables. */
+function isMath(a: Record<string, unknown>): boolean {
+  const box = a.box as { w?: unknown; h?: unknown } | null | undefined;
+  const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+  return typeof a.latex === "string" && a.latex.length < 20_000 && typeof a.color === "string" && isSafePath(a.path) && !!box && positive(box.w) && positive(box.h);
+}
 
 /** Vérifie une annotation lue dans un fichier (types connus, sommets, échelle, réponses). */
 function normalizeStored(raw: object): StoredAnnotation | null {
@@ -80,7 +91,9 @@ function normalizeStored(raw: object): StoredAnnotation | null {
     if (typeof a.kind !== "string" || !["distance", "perimeter", "area"].includes(a.kind)) return null;
     a.scale = sanitizeScale(a.scale);
   }
+  if (type === "math" && !isMath(a)) return null;
   if (type === "stamp" && typeof a.label !== "string") return null;
+  if (a.grade !== undefined && (type !== "stamp" || typeof a.grade !== "string")) a.grade = undefined;
   if (type === "redact" && (!Array.isArray(a.rects) || !a.rects.length || typeof a.color !== "string")) return null;
   if (type === "caret" && !isPoint(a.at)) return null;
   if (type === "text" && a.callout != null && !isPoint(a.callout)) a.callout = null;
@@ -98,13 +111,16 @@ function normalizeStored(raw: object): StoredAnnotation | null {
 export interface ImportedEdits {
   annotations: StoredAnnotation[];
   assets: { id: string; mime: ImageAsset["mime"]; bytes: Uint8Array }[];
+  grading?: Grading;
 }
 
 export function parseEdits(bytes: Uint8Array): ImportedEdits | null {
   try {
     const file = JSON.parse(new TextDecoder().decode(bytes)) as EditsFile;
     if (file?.format !== FORMAT || !Array.isArray(file.annotations)) return null;
+    const grading = normalizeGrading(file.grading);
     return {
+      ...(grading ? { grading } : {}),
       annotations: file.annotations.flatMap((a) => {
         const ok = a && typeof a === "object" ? normalizeStored(a) : null;
         return ok ? [ok] : [];

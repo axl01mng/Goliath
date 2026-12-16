@@ -5,6 +5,7 @@
 import { ChevronDown, ChevronUp, Maximize2, MoveHorizontal, Pause, Play, Square, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { usePrefs } from "../state/prefs";
 import { useApp } from "../state/store";
 import type { Tab } from "../state/types";
 import { cx, IconButton } from "../components/ui";
@@ -38,6 +39,8 @@ export function ReadModeBar({ tab }: { tab: Tab }) {
     };
   }, []);
 
+  const easyRead = useApp((s) => s.easyRead);
+  const easySize = usePrefs((s) => s.easyRead.size);
   const count = tab.model.pages.length;
   return (
     <div
@@ -63,16 +66,20 @@ export function ReadModeBar({ tab }: { tab: Tab }) {
       <IconButton label={t("toolbar.zoomOut")} shortcut={shortcutLabel("zoom_out")} onClick={() => runCommand("zoom_out")}>
         <ZoomOut size={17} />
       </IconButton>
-      <span className="min-w-[44px] text-center text-[12.5px] tabular-nums">{Math.round(tab.view.zoom * 100)} %</span>
+      <span className="min-w-[44px] text-center text-[12.5px] tabular-nums">{easyRead ? easySize : `${Math.round(tab.view.zoom * 100)} %`}</span>
       <IconButton label={t("toolbar.zoomIn")} shortcut={shortcutLabel("zoom_in")} onClick={() => runCommand("zoom_in")}>
         <ZoomIn size={17} />
       </IconButton>
-      <IconButton label={t("toolbar.fitWidth")} active={tab.view.fit === "width"} onClick={() => runCommand("fit_width")}>
-        <MoveHorizontal size={17} />
-      </IconButton>
-      <IconButton label={t("toolbar.fitPage")} active={tab.view.fit === "page"} onClick={() => runCommand("fit_page")}>
-        <Maximize2 size={17} />
-      </IconButton>
+      {!easyRead && (
+        <>
+          <IconButton label={t("toolbar.fitWidth")} active={tab.view.fit === "width"} onClick={() => runCommand("fit_width")}>
+            <MoveHorizontal size={17} />
+          </IconButton>
+          <IconButton label={t("toolbar.fitPage")} active={tab.view.fit === "page"} onClick={() => runCommand("fit_page")}>
+            <Maximize2 size={17} />
+          </IconButton>
+        </>
+      )}
       <div className="mx-1 h-5 w-px bg-[var(--panel-border)]" />
       <IconButton label={t("view.exitReadMode")} shortcut={shortcutLabel("escape")} onClick={() => useApp.setState({ readMode: false })}>
         <X size={17} />

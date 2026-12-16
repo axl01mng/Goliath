@@ -6,15 +6,10 @@ import { usePrefs } from "../../state/prefs";
 import { toast, useActiveTab, useApp } from "../../state/store";
 import { Button, cx, Dialog } from "../../components/ui";
 import { flattenGroups, formatPageRanges, parsePageRanges } from "../pages/pageRanges";
-import type { OcrLang } from "./engine";
+import { hasLang, OCR_LANGS, toggleLang, type OcrLang } from "./langs";
 import { pagesWithoutText, recognizePages, removeRecognized, type OcrProgress } from "./recognize";
 
 const close = () => useApp.getState().closeDialog();
-const LANGS: { id: OcrLang; label: "ocr.lang.fra" | "ocr.lang.eng" | "ocr.lang.both" }[] = [
-  { id: "fra", label: "ocr.lang.fra" },
-  { id: "eng", label: "ocr.lang.eng" },
-  { id: "fra+eng", label: "ocr.lang.both" },
-];
 
 export function OcrDialog() {
   const t = useT();
@@ -171,13 +166,14 @@ export function OcrDialog() {
         <fieldset>
           <legend className="mb-1.5 font-semibold">{t("ocr.language")}</legend>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {LANGS.map((x) => (
-              <label key={x.id} className="flex items-center gap-2">
-                <input type="radio" name="ocr-lang" className="accent-accent-600" checked={lang === x.id} onChange={() => usePrefs.getState().set({ ocrLang: x.id })} />
-                {t(x.label)}
+            {OCR_LANGS.map((code) => (
+              <label key={code} className="flex items-center gap-2">
+                <input type="checkbox" className="accent-accent-600" checked={hasLang(lang, code)} disabled={lang === code} onChange={() => usePrefs.getState().set({ ocrLang: toggleLang(lang, code) })} />
+                {t(`ocr.lang.${code}`)}
               </label>
             ))}
           </div>
+          <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">{t("ocr.languageNote")}</p>
         </fieldset>
 
         {error && (

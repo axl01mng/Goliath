@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-images-dialog"
+description = "Enables the pick_images_dialog command without any pre-configured scope."
+commands.allow = ["pick_images_dialog"]
+
+[[permission]]
+identifier = "deny-pick-images-dialog"
+description = "Denies the pick_images_dialog command without any pre-configured scope."
+commands.deny = ["pick_images_dialog"]

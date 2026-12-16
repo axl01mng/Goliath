@@ -3,7 +3,7 @@
  * plantage, confirmation de fermeture et mise à jour. `DialogHost` affiche celle qui est ouverte.
  */
 import { FileText, FolderOpen, RotateCcw, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { formatDate, useT } from "../i18n";
 import { isMac, isTauri, isWindows } from "../lib/platform";
 import { usePrefs, type PageThemePref, type ScrollModePref, type SpreadModePref, type ThemePref, type ZoomPref } from "../state/prefs";
@@ -12,6 +12,7 @@ import { Button, Dialog, Logo } from "../components/ui";
 import { SignatureDialog } from "../features/annotations/SignatureDialog";
 import { ExtractDialog, MergeDialog, NewDocumentDialog, SplitDialog } from "../features/pages/PageDialogs";
 import { OcrDialog } from "../features/ocr/OcrDialog";
+import { PhotosDialog } from "../features/photos/PhotosDialog";
 import { ProtectDialog, UnlockDialog } from "../features/security/SecurityDialogs";
 import { restoreSession } from "../features/system/autosave";
 import { backend, type AppPaths } from "../features/system/backend";
@@ -26,6 +27,9 @@ import { PrintOptionsDialog } from "../features/export/PrintOptionsDialog";
 import { CompareDialog } from "../features/compare/CompareDialog";
 import { RedactApplyDialog, RedactResultDialog, RedactSearchDialog } from "../features/redact/RedactDialogs";
 import { localVoices } from "../features/viewer/readAloud";
+
+/** L'éditeur d'équations est lourd : il n'est chargé que si on l'ouvre. */
+const MathDialog = lazy(() => import("../features/math/MathDialog"));
 
 const close = () => useApp.getState().closeDialog();
 
@@ -599,6 +603,14 @@ export function DialogHost() {
       return <RedactResultDialog report={dialog.report} />;
     case "ocr":
       return <OcrDialog />;
+    case "photos":
+      return <PhotosDialog paths={dialog.paths} />;
+    case "math":
+      return (
+        <Suspense fallback={null}>
+          <MathDialog key={dialog.annotationId ?? "new"} tabId={dialog.tabId} annotationId={dialog.annotationId} />
+        </Suspense>
+      );
     case "protect":
       return <ProtectDialog />;
     case "unlock":

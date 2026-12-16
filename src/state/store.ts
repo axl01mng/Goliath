@@ -35,6 +35,7 @@ const TOOL_DEFAULTS: Partial<Record<Tool, Partial<ToolStyle>>> = {
   callout: { color: "#111827", size: 12, border: "#dc2626" },
   editText: { color: "#111827", size: 12 },
   stamp: { stampPreset: "approved", stampLabel: "", opacity: 1 },
+  place: { color: "#dc2626", size: 12 },
   check: { color: "#111827", size: 12 },
   cross: { color: "#111827", size: 12 },
   dot: { color: "#111827", size: 8 },
@@ -65,6 +66,9 @@ export function setToolStyle(tool: Tool, patch: Partial<ToolStyle>) {
   prefs.set({ toolStyles: next });
 }
 
+/** Élément de correction à poser au prochain clic sur une page (outil « place »). */
+export type Placing = { kind: "remark"; text: string } | { kind: "grade"; target: string };
+
 export type DialogState =
   | { type: "prefs" }
   | { type: "newDocument" }
@@ -86,6 +90,8 @@ export type DialogState =
   | { type: "redactApply" }
   | { type: "redactResult"; report: RedactReport }
   | { type: "ocr" }
+  | { type: "photos"; paths?: string[] }
+  | { type: "math"; tabId: string; annotationId?: string }
   | { type: "protect" }
   | { type: "unlock"; tabId: string };
 
@@ -153,6 +159,7 @@ interface AppState {
   tabs: Tab[];
   activeTabId: string | null;
   tool: Tool;
+  placing: Placing | null;
   dialog: DialogState | null;
   /** Boîtes de dialogue recouvertes par la courante (ex. l'aide ouverte par-dessus la récupération). */
   dialogStack: DialogState[];
@@ -170,8 +177,10 @@ interface AppState {
   layersVersion: number;
   /** Onglet en défilement automatique (null : aucun). */
   autoScroll: string | null;
-  /** Lecture à voix haute en cours. */
-  reading: { tabId: string; page: number; paused: boolean } | null;
+  /** Lecture facile : le texte en paragraphes remplace les pages. */
+  easyRead: boolean;
+  /** Lecture à voix haute en cours : page, puis paragraphe, phrase et mot prononcés. */
+  reading: { tabId: string; page: number; paused: boolean; block?: number; from?: number; to?: number; word?: [number, number] | null } | null;
 
   addTab: (tab: Tab, activate?: boolean) => void;
   updateTab: (id: string, patch: Partial<Tab> | ((tab: Tab) => Partial<Tab>)) => void;
@@ -216,6 +225,7 @@ export const useApp = create<AppState>((set, get) => ({
   tabs: [],
   activeTabId: null,
   tool: "select",
+  placing: null,
   dialog: null,
   dialogStack: [],
   passwordRequest: null,
@@ -228,6 +238,7 @@ export const useApp = create<AppState>((set, get) => ({
   readMode: false,
   layersVersion: 0,
   autoScroll: null,
+  easyRead: false,
   reading: null,
 
   addTab: (tab, activate = true) =>
@@ -285,6 +296,7 @@ export const useApp = create<AppState>((set, get) => ({
   setTool: (tool) =>
     set((s) => ({
       tool,
+      placing: null,
       editingId: null,
       // Les champs ne se sélectionnent que pendant la préparation du formulaire, et eux seuls.
       ...(isFormTool(tool) !== isFormTool(s.tool) ? { tabs: s.tabs.map((x) => (x.selection.length ? { ...x, selection: [] } : x)) } : {}),

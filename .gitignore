@@ -3,6 +3,7 @@ dist/
 dist-installers/
 public/pdfjs/
 public/ocr/
+public/licences/
 src-tauri/target/
 src-tauri/gen/schemas/
 *.log

@@ -2,8 +2,9 @@
  * Géométrie des annotations (fonctions pures) : boîtes englobantes, déplacement,
  * redimensionnement, test de clic. Tout est exprimé dans l'espace de base de la page.
  */
-import { inflate, rectContains, simplifyPath, unionRects } from "../../lib/geometry";
-import type { Annotation, Point, Rect } from "../../state/types";
+import { inflate, rectContains, unionRects } from "../../lib/geometry";
+import { simplifyInk, widestInk } from "./ink";
+import type { Annotation, InkPoint, Point, Rect } from "../../state/types";
 import { rotatedBounds } from "../export/coords";
 import { labelAnchor } from "./measure";
 import { caretBounds, calloutLine } from "./shapes";
@@ -38,7 +39,7 @@ export function annotationBounds(a: Annotation): Rect {
     case "redact":
       return unionRects(a.rects) ?? { x: 0, y: 0, w: 0, h: 0 };
     case "ink":
-      return inflate(pointsRect(a.paths.flat()), a.width / 2);
+      return inflate(pointsRect(a.paths.flat()), widestInk(a.paths, a.width) / 2);
     case "rect":
     case "ellipse":
       return inflate(a.rect, a.width / 2);
@@ -68,6 +69,7 @@ export function annotationBounds(a: Annotation): Rect {
       return a.callout ? unionRects([box, inflate({ ...a.callout, w: 0, h: 0 }, 6)])! : box;
     }
     case "image":
+    case "math":
       return rotatedBounds(a.rect, a.rotation);
   }
 }
@@ -107,6 +109,7 @@ export function hitTest(a: Annotation, p: Point, tolerance = 4): boolean {
     case "redact":
       return a.rects.some((r) => rectContains(r, p, tolerance / 2));
     case "ink":
+      // Pression ignorée : un trait fin doit rester facile à attraper.
       return a.paths.some((path) =>
         path.length === 1
           ? Math.hypot(p.x - path[0].x, p.y - path[0].y) <= a.width / 2 + tolerance
@@ -143,7 +146,7 @@ export function hitTest(a: Annotation, p: Point, tolerance = 4): boolean {
   }
 }
 
-const movePoint = (p: Point, dx: number, dy: number): Point => ({ x: p.x + dx, y: p.y + dy });
+const movePoint = <T extends Point>(p: T, dx: number, dy: number): T => ({ ...p, x: p.x + dx, y: p.y + dy });
 const moveRect = (r: Rect, dx: number, dy: number): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
 
 export function translateAnnotation<T extends Annotation>(a: T, dx: number, dy: number): T {
@@ -171,6 +174,7 @@ export function translateAnnotation<T extends Annotation>(a: T, dx: number, dy: 
     case "rect":
     case "ellipse":
     case "image":
+    case "math":
     case "stamp":
     case "mark":
     case "field":
@@ -181,7 +185,7 @@ export function translateAnnotation<T extends Annotation>(a: T, dx: number, dy: 
 /** Les annotations dont on peut modifier la taille avec des poignées. */
 export function isResizable(a: Annotation): boolean {
   if (a.type === "redact") return a.rects.length === 1;
-  return ["rect", "ellipse", "text", "image", "ink", "stamp", "mark", "polygon", "polyline", "cloud", "field"].includes(a.type);
+  return ["rect", "ellipse", "text", "image", "math", "ink", "stamp", "mark", "polygon", "polyline", "cloud", "field"].includes(a.type);
 }
 
 /** Sommets déplaçables individuellement (poignées rondes). */
@@ -283,7 +287,7 @@ export function resizeRotatedBox(rect: Rect, rotation: number, handle: Handle, d
 export function scaleToRect<T extends Annotation>(a: T, from: Rect, to: Rect): T {
   const sx = from.w ? to.w / from.w : 1;
   const sy = from.h ? to.h / from.h : 1;
-  const map = (p: Point): Point => ({ x: to.x + (p.x - from.x) * sx, y: to.y + (p.y - from.y) * sy });
+  const map = <T extends Point>(p: T): T => ({ ...p, x: to.x + (p.x - from.x) * sx, y: to.y + (p.y - from.y) * sy });
   switch (a.type) {
     case "ink":
       return { ...a, paths: a.paths.map((path) => path.map(map)) };
@@ -295,6 +299,7 @@ export function scaleToRect<T extends Annotation>(a: T, from: Rect, to: Rect): T
     case "ellipse":
     case "text":
     case "image":
+    case "math":
     case "stamp":
     case "mark":
     case "field":
@@ -313,6 +318,7 @@ export function editableRect(a: Annotation): Rect | null {
     case "ellipse":
     case "text":
     case "image":
+    case "math":
     case "stamp":
     case "mark":
     case "field":
@@ -341,14 +347,17 @@ export function snapAngle(from: Point, to: Point): Point {
 }
 
 /** Rééchantillonne un tracé pour qu'aucun segment ne dépasse `step`. */
-export function resamplePath(path: Point[], step: number): Point[] {
+export function resamplePath(path: InkPoint[], step: number): InkPoint[] {
   if (path.length < 2 || !(step > 0)) return path;
-  const out: Point[] = [path[0]];
+  const out: InkPoint[] = [path[0]];
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1];
     const b = path[i];
     const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
-    for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+    for (let k = 1; k <= n; k++) {
+      const p = a.p === undefined || b.p === undefined ? {} : { p: a.p + ((b.p - a.p) * k) / n };
+      out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n, ...p });
+    }
   }
   return out;
 }
@@ -358,11 +367,11 @@ export function resamplePath(path: Point[], step: number): Point[] {
  * de la gomme ; un tracé coupé en deux donne deux tracés. Renvoie le même tableau si rien
  * n'est touché.
  */
-export function erasePaths(paths: Point[][], from: Point, to: Point, radius: number): Point[][] {
+export function erasePaths(paths: InkPoint[][], from: Point, to: Point, radius: number, width = 2): InkPoint[][] {
   const zone = inflate(unionRects([{ ...from, w: 0, h: 0 }, { ...to, w: 0, h: 0 }])!, radius);
   const near = (p: Point) => distToSegment(p, from, to) <= radius;
   let touched = false;
-  const out: Point[][] = [];
+  const out: InkPoint[][] = [];
   for (const path of paths) {
     const bounds = pointsRect(path);
     const apart =
@@ -382,9 +391,9 @@ export function erasePaths(paths: Point[][], from: Point, to: Point, radius: num
       continue;
     }
     touched = true;
-    let run: Point[] = [];
+    let run: InkPoint[] = [];
     const flush = () => {
-      if (run.length >= 2) out.push(simplifyPath(run, 0.35));
+      if (run.length >= 2) out.push(simplifyInk(run, width));
       run = [];
     };
     for (const p of dense) {

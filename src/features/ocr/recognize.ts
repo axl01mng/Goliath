@@ -6,7 +6,8 @@ import type { OcrText, PageModel, Point } from "../../state/types";
 import { applyMatrix, pageMatrix } from "../export/coords";
 import { displaySize } from "../pages/pageOps";
 import { AnnotationMode } from "../viewer/pdfjs";
-import { OcrEngine, type OcrLang, type RawPage } from "./engine";
+import { OcrEngine, type RawPage } from "./engine";
+import type { OcrLang } from "./langs";
 import { grayImage, insideTextItem, rawScore, recognizedLines, turnedImage, withoutWords, type TextItemData } from "./layout";
 
 /** Définition conseillée pour la reconnaissance, et limite de pixels des très grandes pages. */

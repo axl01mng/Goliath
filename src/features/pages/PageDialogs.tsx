@@ -105,7 +105,7 @@ export function MergeDialog() {
         if (item.loaded!.security) res.vault ??= item.loaded!.security;
         const itemPages = pagesFromSource(key, item.loaded!.pages);
         pages.push(...itemPages);
-        if (item.loaded!.edits) annotations.push(...importEdits(tabId, item.loaded!.edits, itemPages));
+        if (item.loaded!.edits) annotations.push(...importEdits(tabId, { ...item.loaded!.edits, grading: undefined }, itemPages));
       }
       if (into) {
         useApp.getState().edit(into.id, (m) => ({ ...insertPages(m, pages), annotations: [...m.annotations, ...annotations] }));

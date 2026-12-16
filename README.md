@@ -47,6 +47,12 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - Couleurs de page (sépia, nuit), grille, mode lecture (Ctrl+H, ou Cmd+Ctrl+H sur macOS : seul
   le document reste affiché), défilement automatique, mode présentation plein écran (F5).
 - Lecture à voix haute de la page ou du document, avec pause et arrêt.
+- **Lecture facile** (Affichage > Lecture facile) : le texte de la page est remis en paragraphes et
+  affiché dans une police choisie (Lexend, OpenDyslexic ou une police simple), avec la taille,
+  l'espacement et la couleur de papier voulus. Pendant la lecture à voix haute, la phrase est
+  surlignée et le mot prononcé mis en valeur. Le document n'est pas modifié.
+- **Règle de lecture** : une bande claire suit la souris, le reste de la page est assombri. Elle
+  fonctionne sur les pages comme en lecture facile ; Alt + ↑ / ↓ la déplace au clavier.
 - Propriétés du document : titre, auteur, dates, application d'origine, format des pages,
   version PDF, balisage, formulaires, pièces jointes…
 
@@ -56,16 +62,26 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   500 pages. On y ajoute ensuite du texte, des images, des formes ou une signature avec les outils
   d'édition, puis on l'enregistre ; le premier enregistrement demande où écrire le fichier.
 - Un document neuf qui n'a pas été modifié se ferme sans confirmation.
+- **Photos vers PDF** (écran d'accueil, Fichier > Photos vers PDF… ou glisser-déposer d'images) :
+  Goliath trouve la feuille sur chaque photo, la redresse et blanchit le papier. On corrige les
+  coins à la souris, on tourne et on réordonne les pages, puis on crée un PDF ou on les ajoute au
+  document ouvert.
 
 **Commentaires et révision**
 - Annotations de texte : surlignage, soulignement, barré, insertion de texte (signe ^) et
   remplacement de texte (texte barré plus texte proposé).
 - Notes, texte libre, zones de texte encadrées et légendes avec flèche de rappel.
-- Dessin à main levée avec gomme (elle efface une partie d'un tracé), rectangle, cercle, ligne,
+- Dessin à main levée à la souris, au doigt ou au stylet : l'épaisseur suit la pression, la paume
+  posée sur l'écran est ignorée et le bout gomme du stylet efface. Gomme (elle efface une partie
+  d'un tracé), rectangle, cercle, ligne,
   flèche, polygone, ligne brisée et nuage. Maj contraint les angles à 45° ; les sommets se
   déplacent un à un.
 - Tampons : APPROUVÉ, REFUSÉ, BROUILLON, CONFIDENTIEL, REÇU, PAYÉ…, des versions datées et des
   tampons personnalisés.
+- **Correction de copies** (panneau Correction) : barème par question, points saisis au clavier,
+  total calculé et arrondi, note et points posés sur la copie et mis à jour tout seuls,
+  commentaires réutilisables d'une copie à l'autre, barèmes gardés pour toute la classe. Des
+  tampons d'école (Vu, Très bien, À revoir…) complètent les autres.
 - Mesures : distance, périmètre et aire, avec une échelle réglable (par exemple 1 cm = 2 m).
 - Panneau Commentaires : liste par page, recherche, filtres par statut et par auteur, réponses,
   statut de révision (accepté, refusé, annulé, terminé). Un clic sur un commentaire l'affiche dans
@@ -75,6 +91,10 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 
 **Édition**
 - Texte libre (police, taille, couleur), déplaçable et redimensionnable.
+- **Équations** (outil Texte > Équation…, ou touche Q) : la formule se tape comme au clavier (1/2
+  donne une fraction, « racine » une racine), avec une palette de signes du collège au lycée, ou en
+  LaTeX. Elle est dessinée en tracés : elle reste nette à toute taille et s'affiche partout. Un
+  double-clic la rouvre pour la modifier.
 - Images et signatures (dessinées ou importées), avec signatures enregistrées pour les réutiliser.
 - « Modifier le texte existant » : à l'enregistrement, le texte d'origine situé sous la boîte est
   **réellement retiré** du contenu de la page : il n'est plus affiché, sélectionnable ni trouvable,
@@ -92,7 +112,7 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - Outils > Reconnaître le texte (OCR)… rend le texte d'une numérisation sélectionnable, copiable
   et trouvable par la recherche, dans Goliath comme dans les autres lecteurs. L'aspect des pages
   ne change pas : le texte reconnu est ajouté au fichier en texte invisible, par-dessus l'image.
-- Français, anglais, ou les deux. Les pages couchées, à l'envers ou légèrement de travers sont
+- Français, anglais, espagnol et allemand, seuls ou ensemble. Les pages couchées, à l'envers ou légèrement de travers sont
   lues aussi.
 - Goliath repère lui-même les pages sans texte ; on peut aussi choisir les pages à traiter. Sur
   une page qui contient déjà du texte, celui-ci n'est pas doublé.
@@ -491,7 +511,8 @@ place : c'est à l'utilisateur de le choisir comme application par défaut.
 Contenu du dossier :
 
 - `settings.json` : préférences (thème, langue, zoom par défaut, dossier d'enregistrement,
-  aplatissement, auteur des annotations, mises à jour) ;
+  aplatissement, auteur des annotations, lecture facile, mises à jour), barèmes et commentaires de
+  correction gardés ;
 - `signatures.json` : signatures enregistrées ;
 - `recent.json` : fichiers récents ;
 - `autosave/` : sauvegardes automatiques des documents ouverts, supprimées après
@@ -511,6 +532,10 @@ Contenu du dossier :
 │   ├── features/
 │   │   ├── viewer/              rendu PDF.js, défilement virtualisé, zoom, recherche, liens, lecture, présentation
 │   │   ├── annotations/         outils d'annotation, formes, tampons, mesures, images, signatures, surimpression
+│   │   ├── grading/             correction de copies : barème, total, commentaires réutilisables
+│   │   ├── math/                éditeur d'équations, conversion en tracés
+│   │   ├── easyread/            lecture facile, règle de lecture
+│   │   ├── photos/              photos vers PDF : recherche de la feuille, redressement (Web Worker)
 │   │   ├── comments/            panneau Commentaires : liste, filtres, réponses, statuts
 │   │   ├── pages/               miniatures, pièces jointes, calques, opérations sur les pages, fusion, découpage
 │   │   ├── forms/               formulaires AcroForm : remplissage, création et modification des champs
@@ -554,9 +579,17 @@ temporaire, puis remplacement.
   lecteurs d'écran. La copie de secours faite au premier enregistrement contient toujours
   l'original.
 - **Reconnaissance de texte** : elle vise les textes imprimés, pas l'écriture manuscrite, et une
-  erreur de lecture reste possible, surtout sur une numérisation floue. Seuls le français et
-  l'anglais sont fournis. « Modifier le texte existant » sur une page numérisée masque l'ancien
+  erreur de lecture reste possible, surtout sur une numérisation floue. Seuls le français,
+  l'anglais, l'espagnol et l'allemand sont fournis. « Modifier le texte existant » sur une page numérisée masque l'ancien
   texte de l'image, sans l'effacer ; pour le supprimer, il faut le caviarder.
+- **Lecture facile** : l'ordre et le découpage du texte sont déduits de la page. Une mise en page
+  complexe (encadrés, colonnes imbriquées, grands tableaux) peut être mal ordonnée. Les images, les
+  équations et les réponses saisies dans un formulaire n'y figurent pas. Le suivi mot à mot dépend
+  de la voix installée.
+- **Photos vers PDF** : une feuille dont un bord sort de la photo, ou posée sur un fond de la même
+  couleur, n'est pas trouvée ; ses coins se placent alors à la main. Les photos HEIC des iPhone ne
+  peuvent pas être lues sous Windows : il faut les convertir en JPEG.
+- **Équations** : le texte d'une équation ne peut pas être sélectionné ni recherché dans le PDF.
 - **Caviardage** : la recherche automatique peut manquer des informations, il faut relire le
   document. Une page dont un élément ne peut pas être nettoyé avec certitude est convertie en
   image.
@@ -590,5 +623,8 @@ Goliath repose notamment sur ces logiciels libres :
 | [PDF.js](https://mozilla.github.io/pdf.js/) | affichage des PDF | Apache 2.0 |
 | [pdf-lib](https://pdf-lib.js.org) | écriture des PDF | MIT |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract), par [tesseract.js](https://github.com/naptha/tesseract.js) | reconnaissance de texte | Apache 2.0 |
-| [tessdata](https://github.com/naptha/tessdata) | données de langue (français, anglais) | MIT (paquet), Apache 2.0 (données d'origine) |
+| [tessdata](https://github.com/naptha/tessdata) | données de langue (français, anglais, espagnol, allemand) | MIT (paquet), Apache 2.0 (données d'origine) |
+| [MathLive](https://mathlive.io) | saisie des équations | MIT |
+| [MathJax](https://www.mathjax.org) | dessin des équations | Apache 2.0 |
+| [Lexend](https://www.lexend.com) et [OpenDyslexic](https://opendyslexic.org) | polices de la lecture facile | SIL OFL 1.1 |
 | [noble-ciphers](https://github.com/paulmillr/noble-ciphers) et [noble-hashes](https://github.com/paulmillr/noble-hashes) | chiffrement | MIT |

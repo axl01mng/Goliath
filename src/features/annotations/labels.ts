@@ -17,6 +17,8 @@ export function annotationLabel(a: Annotation): MessageKey {
       return a.kind === "area" ? "annot.measureArea" : a.kind === "perimeter" ? "annot.measurePerimeter" : "annot.measureDistance";
     case "mark":
       return a.shape === "check" ? "annot.check" : a.shape === "cross" ? "annot.cross" : "annot.dot";
+    case "stamp":
+      return a.grade !== undefined ? "annot.grade" : "annot.stamp";
     case "field":
       return `form.kind.${a.kind}` as MessageKey;
     default:

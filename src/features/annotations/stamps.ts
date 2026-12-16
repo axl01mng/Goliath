@@ -12,6 +12,8 @@ export interface StampPreset {
   color: string;
   /** Ajoute l'auteur et la date sous le libellé. */
   dated?: boolean;
+  /** Tampon de correction de copies. */
+  school?: boolean;
   /** Nom d'icône standard du PDF (/Name), reconnu par les autres lecteurs. */
   pdfName: string;
 }
@@ -30,6 +32,15 @@ export const STAMP_PRESETS: StampPreset[] = [
   { id: "approvedDated", label: "stamp.approved", color: "#15803d", dated: true, pdfName: "Approved" },
   { id: "paidDated", label: "stamp.paid", color: "#15803d", dated: true, pdfName: "Approved" },
   { id: "reviewedDated", label: "stamp.reviewed", color: "#1d4ed8", dated: true, pdfName: "Approved" },
+  { id: "seen", label: "stamp.seen", color: "#1d4ed8", school: true, pdfName: "Approved" },
+  { id: "good", label: "stamp.good", color: "#15803d", school: true, pdfName: "Approved" },
+  { id: "veryGood", label: "stamp.veryGood", color: "#15803d", school: true, pdfName: "Approved" },
+  { id: "keepGoing", label: "stamp.keepGoing", color: "#b45309", school: true, pdfName: "ForComment" },
+  { id: "toReview", label: "stamp.toReview", color: "#b45309", school: true, pdfName: "ForComment" },
+  { id: "toRedo", label: "stamp.toRedo", color: "#b91c1c", school: true, pdfName: "NotApproved" },
+  { id: "unfinished", label: "stamp.unfinished", color: "#b91c1c", school: true, pdfName: "NotApproved" },
+  { id: "late", label: "stamp.late", color: "#b91c1c", school: true, pdfName: "NotApproved" },
+  { id: "toSign", label: "stamp.toSign", color: "#6d28d9", school: true, pdfName: "ForComment" },
 ];
 
 export const CUSTOM_STAMP = "custom";

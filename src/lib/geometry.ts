@@ -130,18 +130,23 @@ export function mergeLineRects(rects: Rect[], tolerance = 2): Rect[] {
   return out;
 }
 
-/** Simplification de Ramer-Douglas-Peucker pour les tracés à main levée. */
-export function simplifyPath(points: Point[], epsilon = 0.6): Point[] {
+/**
+ * Simplification de Ramer-Douglas-Peucker pour les tracés à main levée. `extra` ajoute une
+ * troisième mesure à préserver (épaisseur du trait), dans la même unité que les coordonnées.
+ */
+export function simplifyPath<T extends Point>(points: T[], epsilon = 0.6, extra?: (p: T) => number): T[] {
   if (points.length < 3) return points.slice();
-  const sqDist = (p: Point, a: Point, b: Point) => {
-    let x = a.x, y = a.y;
+  const sqDist = (p: T, a: T, b: T) => {
+    let x = a.x, y = a.y, z = extra ? extra(a) : 0;
+    const zb = extra ? extra(b) : 0;
     let dx = b.x - x, dy = b.y - y;
     if (dx !== 0 || dy !== 0) {
       const t = ((p.x - x) * dx + (p.y - y) * dy) / (dx * dx + dy * dy);
-      if (t > 1) { x = b.x; y = b.y; } else if (t > 0) { x += dx * t; y += dy * t; }
+      if (t > 1) { x = b.x; y = b.y; z = zb; } else if (t > 0) { x += dx * t; y += dy * t; z += (zb - z) * t; }
     }
     dx = p.x - x; dy = p.y - y;
-    return dx * dx + dy * dy;
+    const dz = extra ? extra(p) - z : 0;
+    return dx * dx + dy * dy + dz * dz;
   };
   const keep = new Uint8Array(points.length);
   keep[0] = keep[points.length - 1] = 1;

@@ -185,8 +185,10 @@ export function Viewer({ tab }: { tab: Tab }) {
     const el = containerRef.current;
     if (!el || restored.current || size.w === 0 || layout.boxes.length === 0) return;
     restored.current = true;
-    el.scrollTop = tab.view.scrollTop;
+    const target = tab.view.moved ? layout.boxes[currentPage] : undefined;
+    el.scrollTop = target ? (scrollMode === "page" ? 0 : target.top - 8) : tab.view.scrollTop;
     el.scrollLeft = tab.view.scrollLeft;
+    if (tab.view.moved) updateTab(tab.id, (x) => ({ view: { ...x.view, moved: false, scrollTop: el.scrollTop } }));
     lastScroll.current = { top: el.scrollTop, left: el.scrollLeft };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.w, layout]);

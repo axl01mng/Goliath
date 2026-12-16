@@ -4,15 +4,19 @@
  */
 import { t } from "../../i18n";
 import { imageAssetFromBytes } from "../../lib/image";
-import { usePrefs } from "../../state/prefs";
+import { usePrefs, type RightPanelPref } from "../../state/prefs";
 import { activeTab, getTab, setToolStyle, toast, useApp } from "../../state/store";
 import { VIEW_TOOLS, type Tab, type Tool } from "../../state/types";
 import { deleteSelection, insertImage } from "../annotations/actions";
 import { CUSTOM_STAMP } from "../annotations/stamps";
 import { closeCompare, useCompare } from "../compare/session";
+import { moveRuler } from "../easyread/ruler";
+import { DEFAULT_EASY_READ, nextSize } from "../easyread/style";
 import { isFormTool } from "../forms/fields";
+import { openMath } from "../math/actions";
 import { openOcr } from "../ocr/open";
 import { deletePages, duplicatePages, insertBlankPage, rotatePages } from "../pages/pageOps";
+import { openPhotos } from "../photos/open";
 import { nextZoom } from "../viewer/layout";
 import { stepSearch } from "../viewer/search";
 import { goToPage, navigateHistory, requestFocus, setAutoScroll, stepPages } from "../viewer/viewerEvents";
@@ -76,7 +80,7 @@ export function chooseStamp(preset: string) {
 }
 
 /** Ouvre le panneau de droite sur un contenu, ou le ferme s'il l'affiche déjà. */
-function toggleRightPanel(panel: "properties" | "comments") {
+function toggleRightPanel(panel: RightPanelPref) {
   const prefs = usePrefs.getState();
   if (prefs.propertiesOpen && prefs.rightPanel === panel) prefs.set({ propertiesOpen: false });
   else prefs.set({ propertiesOpen: true, rightPanel: panel });
@@ -101,6 +105,12 @@ export function targetPages(tab: Tab): string[] {
 
 function setZoom(tab: Tab, zoom: number | null, fit: "width" | "page" | null = null) {
   useApp.getState().updateTab(tab.id, (x) => ({ view: { ...x.view, fit, zoom: zoom ?? x.view.zoom } }));
+}
+
+/** Lecture facile : le zoom règle la taille du texte (0 : taille d'origine). */
+function resizeEasyText(direction: 1 | -1 | 0) {
+  const { easyRead, set } = usePrefs.getState();
+  set({ easyRead: { ...easyRead, size: direction ? nextSize(easyRead.size, direction) : DEFAULT_EASY_READ.size } });
 }
 
 function isTextInput(el: Element | null): boolean {
@@ -195,6 +205,7 @@ export async function togglePresentation(force?: boolean) {
 
 const handlers: Record<string, () => void | Promise<void>> = {
   new_document: () => useApp.getState().openDialog({ type: "newDocument" }),
+  photos: () => openPhotos(),
   new_window: () => backend.newWindow(),
   open: () => openWithDialog(),
   save: () => {
@@ -249,15 +260,18 @@ const handlers: Record<string, () => void | Promise<void>> = {
   about: () => useApp.getState().openDialog({ type: "about" }),
   zoom_in: () => {
     const tab = ready();
-    if (tab) setZoom(tab, nextZoom(tab.view.zoom, 1));
+    if (tab && useApp.getState().easyRead) resizeEasyText(1);
+    else if (tab) setZoom(tab, nextZoom(tab.view.zoom, 1));
   },
   zoom_out: () => {
     const tab = ready();
-    if (tab) setZoom(tab, nextZoom(tab.view.zoom, -1));
+    if (tab && useApp.getState().easyRead) resizeEasyText(-1);
+    else if (tab) setZoom(tab, nextZoom(tab.view.zoom, -1));
   },
   zoom_reset: () => {
     const tab = ready();
-    if (tab) setZoom(tab, 1);
+    if (tab && useApp.getState().easyRead) resizeEasyText(0);
+    else if (tab) setZoom(tab, 1);
   },
   fit_width: () => {
     const tab = ready();
@@ -273,8 +287,15 @@ const handlers: Record<string, () => void | Promise<void>> = {
   toggle_comments: () => {
     if (ready()) toggleRightPanel("comments");
   },
+  toggle_grading: () => {
+    if (ready()) toggleRightPanel("grading");
+  },
   presentation: () => togglePresentation(),
   add_image: () => addImageFromDialog(false),
+  add_math: () => {
+    const tab = editable();
+    if (tab) openMath(tab.id);
+  },
   add_signature: () => {
     if (editable()) useApp.getState().openDialog({ type: "signature" });
   },
@@ -357,6 +378,19 @@ const handlers: Record<string, () => void | Promise<void>> = {
     if (!useApp.getState().readMode && !ready()) return;
     useApp.setState((s) => ({ readMode: !s.readMode }));
   },
+  easy_read: () => {
+    const { easyRead } = useApp.getState();
+    const tab = ready();
+    if (!easyRead && !tab) return;
+    if (!easyRead && tab) {
+      useApp.getState().setTool("select");
+      if (tab.selection.length) useApp.getState().updateTab(tab.id, { selection: [] });
+    }
+    useApp.setState({ easyRead: !easyRead, editingId: null });
+  },
+  reading_ruler: () => usePrefs.getState().set({ readingRuler: !usePrefs.getState().readingRuler }),
+  ruler_up: () => moveRuler(-1),
+  ruler_down: () => moveRuler(1),
   auto_scroll: () => {
     const tab = ready();
     if (!tab) return;
@@ -427,6 +461,8 @@ export function runCommand(id: string, source: "menu" | "key" | "ui" = "ui") {
     if (isFormTool(tool)) usePrefs.getState().set({ propertiesOpen: true, rightPanel: "properties" });
     return;
   }
+  // Ce qu'on ajoute se place sur la page : elle remplace la lecture facile.
+  if (id === "add_image" || id === "add_signature" || id === "add_math") useApp.setState({ easyRead: false });
   const handler = handlers[id];
   if (!handler) {
     console.warn("Commande inconnue", id);
