@@ -33,6 +33,7 @@ import { writeFields } from "./formFields";
 import { collectGarbage } from "./gc";
 import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, serializeEdits } from "./goliathData";
 import { writeEncrypted } from "../security/pdfCrypt";
+import { writeDecor, type DecorOptions } from "../decor/writeDecor";
 import { ocrTextOps } from "./ocrText";
 import { DictSink, DocResources, editedRegion, PageSink, paintAnnotation, paintEditedText, type AssetInput } from "./painter";
 import { removeTextInRegions, type RegionResult } from "./textEdit";
@@ -61,6 +62,10 @@ export interface ExportOptions {
    * « cover » : caches opaques, réservés à l'impression (le résultat est une image).
    */
   redactMarks?: "mark" | "cover";
+  /** Numéros, en-tête et filigrane écrits pour de bon, au lieu de rester modifiables. */
+  fixedDecor?: boolean;
+  /** Place de chaque page dans le document entier (impression d'une partie des pages). */
+  places?: DecorOptions["places"];
 }
 
 export interface ExportInput {
@@ -512,6 +517,11 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
     if (ops.length) page.pushOperators(...ops);
   }
 
+  const embed = options.embedEdits ?? true;
+  // L'habillage passe après le reste : le filigrane recouvre aussi les images pleine page.
+  const decor = !options.flatten && embed && !options.fixedDecor ? model.decor : undefined;
+  await writeDecor(doc, finalPages, model, res, { live: !!decor, places: options.places });
+
   // 4. Champs de formulaire créés ou modifiés, nettoyage, aplatissement éventuel.
   const written = writeFields(doc, model, finalPages, warnings);
   applyFormValues(doc, written, warnings);
@@ -527,11 +537,10 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
 
   // 5. Données d'édition Goliath (annotations modifiables à la réouverture).
   // Après un aplatissement, seules les marques de caviardage restent à reprendre.
-  const embed = options.embedEdits ?? true;
   const editable = model.annotations.filter((a) => !isEditedText(a) && a.type !== "field" && (!options.flatten || a.type === "redact"));
   const grading = options.flatten ? undefined : model.grading;
-  if (embed && (editable.length || grading)) {
-    const json = serializeEdits({ ...model, annotations: editable, grading }, input.assets);
+  if (embed && (editable.length || grading || decor)) {
+    const json = serializeEdits({ ...model, annotations: editable, grading, decor }, input.assets);
     await doc.attach(json, GOLIATH_ATTACHMENT, {
       mimeType: "application/json",
       description: "Goliath — annotations modifiables",

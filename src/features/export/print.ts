@@ -59,7 +59,7 @@ export async function printTab(tabId: string, options: PrintOptions = DEFAULT_PR
         pages,
         annotations: tab.model.annotations.filter((a) => ids.has(a.pageId) && (options.content === "all" || a.type === "field")),
       };
-      bytes = (await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false, redactMarks: "cover", plain: true }))).bytes;
+      bytes = (await exportDocument(exportInputFor(tab, model, { flatten: true, flattenForms: true, embedEdits: false, redactMarks: "cover", plain: true, places: indices.map((index) => ({ index, total: tab.model.pages.length })) }))).bytes;
     }
     const pdf = await loadPdf(bytes);
     try {

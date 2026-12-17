@@ -92,6 +92,10 @@ export type DialogState =
   | { type: "ocr" }
   | { type: "photos"; paths?: string[] }
   | { type: "math"; tabId: string; annotationId?: string }
+  | { type: "class" }
+  | { type: "compress" }
+  | { type: "revision" }
+  | { type: "decor" }
   | { type: "protect" }
   | { type: "unlock"; tabId: string };
 

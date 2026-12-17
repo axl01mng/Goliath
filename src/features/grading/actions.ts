@@ -7,7 +7,7 @@ import type { Grading, PageModel, Point, StampAnnotation, TextAnnotation } from 
 import { addAnnotation, boxFromDisplayCorner, createTextBox, keepInPage, newAnnotationBase, uprightRotation } from "../annotations/actions";
 import { approxTextWidth, defaultStampSize } from "../annotations/stamps";
 import { CSS_FONT, LINE_HEIGHT, TEXT_PADDING, wrapText, type Measure } from "../export/text";
-import { emptyGrading, GRADE_COLOR, GRADE_STAMP, GRADE_TOTAL, gradeLabel, normalizeRemarks, widestGradeLabel, withGrading } from "./grading";
+import { emptyGrading, GRADE_COLOR, GRADE_STAMP, GRADE_TOTAL, gradeLabel, keptGrading, normalizeRemarks, widestGradeLabel, withGrading } from "./grading";
 
 /** Modifie le barème (annulable) et les notes posées qui en dépendent. */
 export function updateGrading(tabId: string, recipe: (g: Grading) => Grading | undefined, coalesceKey?: string) {
@@ -17,7 +17,7 @@ export function updateGrading(tabId: string, recipe: (g: Grading) => Grading | u
     (m) => {
       const current = m.grading ?? emptyGrading();
       const next = recipe(current);
-      return next === current ? m : withGrading(m, next?.rows.length ? next : undefined, lang);
+      return next === current ? m : withGrading(m, keptGrading(next), lang);
     },
     { coalesceKey },
   );
@@ -55,7 +55,8 @@ export function fitRemark(text: string, style: Pick<TextAnnotation, "font" | "si
   return { w, h: lines.length * style.size * LINE_HEIGHT + 2 * TEXT_PADDING };
 }
 
-function placeGrade(tabId: string, page: PageModel, at: Point, target: string) {
+/** Pose une note, centrée sur `at` (espace de base de la page). */
+export function placeGrade(tabId: string, page: PageModel, at: Point, target: string, select = true) {
   const grading = getTab(tabId)?.model.grading;
   const lang = usePrefs.getState().language;
   const label = grading && gradeLabel(grading, target, lang);
@@ -75,7 +76,7 @@ function placeGrade(tabId: string, page: PageModel, at: Point, target: string) {
     color: GRADE_COLOR,
     opacity: 1,
   };
-  addAnnotation(tabId, stamp);
+  addAnnotation(tabId, stamp, select);
 }
 
 /** Pose sur la page ce qui est armé. Un commentaire reste armé, une note se pose une fois. */

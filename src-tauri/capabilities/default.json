@@ -18,6 +18,7 @@
     "allow-pick-folder-dialog",
     "allow-pick-image-dialog",
     "allow-pick-images-dialog",
+    "allow-list-pdfs",
     "allow-read-pdf",
     "allow-read-image",
     "allow-file-info",

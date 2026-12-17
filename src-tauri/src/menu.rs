@@ -34,6 +34,7 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "menu_draw" => tr!("Dessin et formes", "Drawing and Shapes"),
         "menu_fill_sign" => tr!("Remplir et signer", "Fill and Sign"),
         "menu_measure" => tr!("Mesure", "Measure"),
+        "menu_geometry" => tr!("Géométrie", "Geometry"),
         "menu_form" => tr!("Formulaire", "Form"),
         "menu_redact" => tr!("Caviarder", "Redact"),
         "menu_help" => tr!("Aide", "Help"),
@@ -50,6 +51,7 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "save_as" => tr!("Enregistrer sous…", "Save As…"),
         "print" => tr!("Imprimer…", "Print…"),
         "save_text" => tr!("Enregistrer comme texte…", "Save as Text…"),
+        "compress" => tr!("Réduire la taille…", "Reduce File Size…"),
         "protect" => tr!("Protéger par mot de passe…", "Protect with Password…"),
         "doc_properties" => tr!("Propriétés du document…", "Document Properties…"),
         "close_tab" => tr!("Fermer l'onglet", "Close Tab"),
@@ -140,8 +142,16 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "add_image" => tr!("Insérer une image…", "Insert Image…"),
         "add_math" => tr!("Équation…", "Equation…"),
         "photos" => tr!("Photos vers PDF…", "Photos to PDF…"),
+        "open_class" => tr!("Corriger une classe…", "Grade a Class…"),
         "add_signature" => tr!("Signer…", "Sign…"),
         "merge" => tr!("Fusionner des PDF…", "Merge PDFs…"),
+        "decor" => tr!("Numéros, en-tête et filigrane…", "Page Numbers, Header and Watermark…"),
+        "revision" => tr!("Fiche de révision…", "Revision Sheet…"),
+        "geo_ruler" => tr!("Règle", "Ruler"),
+        "geo_square" => tr!("Équerre", "Set Square"),
+        "geo_protractor" => tr!("Rapporteur", "Protractor"),
+        "geo_compass" => tr!("Compas", "Compass"),
+        "quiz" => tr!("Cacher les mots surlignés (se tester)", "Hide Highlighted Words (Test Yourself)"),
         "ocr" => tr!("Reconnaître le texte (OCR)…", "Recognize Text (OCR)…"),
         "compare" => tr!("Comparer deux documents…", "Compare Two Documents…"),
         "split" => tr!("Découper le PDF…", "Split PDF…"),
@@ -267,6 +277,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let mut b = SubmenuBuilder::new(app, label(lang, "menu_file"))
             .item(&it("new_document")?)
             .item(&it("photos")?)
+            .item(&it("open_class")?)
             .item(&it("new_window")?)
             .item(&it("open")?)
             .item(&recent_menu)
@@ -274,6 +285,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .item(&it("save")?)
             .item(&it("save_as")?)
             .item(&it("save_text")?)
+            .item(&it("compress")?)
             .separator()
             .item(&it("protect")?)
             .item(&it("doc_properties")?)
@@ -433,6 +445,12 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[&it("tool_measure_distance")?, &it("tool_measure_perimeter")?, &it("tool_measure_area")?],
     )?;
 
+    let geometry_menu = submenu(
+        app,
+        label(lang, "menu_geometry"),
+        &[&it("geo_ruler")?, &it("geo_square")?, &it("geo_protractor")?, &it("geo_compass")?],
+    )?;
+
     let form_menu = submenu(
         app,
         label(lang, "menu_form"),
@@ -462,6 +480,8 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &it("duplicate_page")?,
             &it("delete_page")?,
             &it("insert_blank")?,
+            &sep()?,
+            &it("decor")?,
         ],
     )?;
 
@@ -473,10 +493,14 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &draw_menu,
             &fill_sign_menu,
             &measure_menu,
+            &geometry_menu,
             &form_menu,
             &redact_menu,
             &sep()?,
             &it("ocr")?,
+            &sep()?,
+            &it("revision")?,
+            &it("quiz")?,
             &sep()?,
             &pages_menu,
             &sep()?,
@@ -539,7 +563,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 /// Identifiants des commandes du menu (hors fichiers récents et éléments prédéfinis).
 #[cfg(test)]
 const MENU_COMMANDS: &[&str] = &[
-    "about", "preferences", "quit", "new_document", "photos", "new_window", "open", "save", "save_as", "save_text",
+    "about", "preferences", "quit", "new_document", "photos", "open_class", "new_window", "open", "save", "save_as", "save_text", "compress",
     "protect", "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
     "delete_selection", "zoom_in", "zoom_out", "zoom_reset", "fit_width", "fit_page", "go_to_page",
     "toggle_sidebar", "toggle_properties", "toggle_comments", "toggle_grading", "presentation", "read_mode", "easy_read", "reading_ruler", "auto_scroll",
@@ -552,7 +576,7 @@ const MENU_COMMANDS: &[&str] = &[
     "tool_polygon", "tool_polyline", "tool_cloud", "tool_check", "tool_cross", "tool_dot",
     "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "tool_form_edit", "tool_form_text",
     "tool_form_check", "tool_form_radio", "tool_form_combo", "tool_form_list", "tool_redact", "redact_search",
-    "redact_apply", "ocr", "compare", "add_image", "add_math", "add_signature",
+    "redact_apply", "ocr", "decor", "revision", "quiz", "geo_ruler", "geo_square", "geo_protractor", "geo_compass", "compare", "add_image", "add_math", "add_signature",
     "merge", "split", "extract", "insert_blank", "rotate_cw", "rotate_ccw", "duplicate_page", "delete_page",
     "next_tab", "prev_tab", "detach_tab", "shortcuts", "check_updates", "set_default", "recent_clear",
 ];

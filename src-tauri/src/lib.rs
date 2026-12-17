@@ -138,6 +138,7 @@ pub fn run() {
             files::pick_folder_dialog,
             files::pick_image_dialog,
             files::pick_images_dialog,
+            files::list_pdfs,
             files::read_pdf,
             files::read_image,
             files::file_info,

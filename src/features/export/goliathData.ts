@@ -20,6 +20,8 @@ import {
 import { base64ToBytes, bytesToBase64 } from "../../lib/bytes";
 import type { Annotation, DocModel, Grading, ImageAsset } from "../../state/types";
 import { sanitizeScale } from "../annotations/measure";
+import { normalizeDecor, type PageDecor } from "../decor/decor";
+import { removeDecor } from "../decor/writeDecor";
 import { normalizeGrading } from "../grading/grading";
 import { isSafePath } from "../math/path";
 import { collectGarbage } from "./gc";
@@ -37,6 +39,7 @@ interface EditsFile {
   annotations: StoredAnnotation[];
   assets: Record<string, { mime: ImageAsset["mime"]; data: string }>;
   grading?: Grading;
+  decor?: PageDecor;
 }
 
 export function serializeEdits(model: DocModel, assets: Record<string, AssetInput>): Uint8Array {
@@ -57,6 +60,7 @@ export function serializeEdits(model: DocModel, assets: Record<string, AssetInpu
     version: 1,
     annotations,
     ...(model.grading ? { grading: model.grading } : {}),
+    ...(model.decor ? { decor: model.decor } : {}),
     assets: Object.fromEntries(
       [...used].filter((id) => assets[id]).map((id) => [id, { mime: assets[id].mime as ImageAsset["mime"], data: bytesToBase64(assets[id].bytes) }]),
     ),
@@ -112,6 +116,7 @@ export interface ImportedEdits {
   annotations: StoredAnnotation[];
   assets: { id: string; mime: ImageAsset["mime"]; bytes: Uint8Array }[];
   grading?: Grading;
+  decor?: PageDecor;
 }
 
 export function parseEdits(bytes: Uint8Array): ImportedEdits | null {
@@ -119,8 +124,10 @@ export function parseEdits(bytes: Uint8Array): ImportedEdits | null {
     const file = JSON.parse(new TextDecoder().decode(bytes)) as EditsFile;
     if (file?.format !== FORMAT || !Array.isArray(file.annotations)) return null;
     const grading = normalizeGrading(file.grading);
+    const decor = normalizeDecor(file.decor);
     return {
       ...(grading ? { grading } : {}),
+      ...(decor ? { decor } : {}),
       annotations: file.annotations.flatMap((a) => {
         const ok = a && typeof a === "object" ? normalizeStored(a) : null;
         return ok ? [ok] : [];
@@ -172,15 +179,24 @@ function findInNameTree(doc: PDFDocument, node: PDFDict, remove: boolean): Uint8
   return null;
 }
 
+const attachmentTree = (doc: PDFDocument) => doc.catalog.lookupMaybe(PDFName.of("Names"), PDFDict)?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
+
+/** Barème et points d'une copie enregistrée, sans rien modifier. */
+export async function readGrading(bytes: Uint8Array): Promise<Grading | null> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const tree = attachmentTree(doc);
+  const raw = tree && findInNameTree(doc, tree, false);
+  return (raw && parseEdits(raw)?.grading) || null;
+}
+
 /**
  * Retire du PDF les annotations créées par Goliath et la pièce jointe d'édition.
- * Renvoie null si le fichier ne contient pas de données Goliath.
+ * Renvoie null si le fichier ne contient pas de données Goliath. `keepDecor` : les pages vont dans un
+ * autre document, et y gardent leurs numéros et leur filigrane tels quels.
  */
-export async function stripGoliathEdits(bytes: Uint8Array): Promise<{ bytes: Uint8Array; edits: ImportedEdits } | null> {
+export async function stripGoliathEdits(bytes: Uint8Array, keepDecor = false): Promise<{ bytes: Uint8Array; edits: ImportedEdits } | null> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const tree = doc.catalog
-    .lookupMaybe(PDFName.of("Names"), PDFDict)
-    ?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
+  const tree = attachmentTree(doc);
   if (!tree) return null;
   const raw = findInNameTree(doc, tree, true);
   const edits = raw ? parseEdits(raw) : null;
@@ -197,6 +213,8 @@ export async function stripGoliathEdits(bytes: Uint8Array): Promise<{ bytes: Uin
       }
     }
   }
+  // Habillage effacé ou refait par un autre logiciel : il ne faut pas le dessiner une seconde fois.
+  if (edits.decor && (!removeDecor(doc, keepDecor) || keepDecor)) delete edits.decor;
   collectGarbage(doc);
   const clean = await doc.save({ useObjectStreams: true, updateFieldAppearances: false });
   return { bytes: clean, edits };

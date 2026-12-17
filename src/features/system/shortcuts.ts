@@ -8,6 +8,9 @@ import { usePrefs } from "../../state/prefs";
 import { activeTab, useApp } from "../../state/store";
 import { duplicateSelection, nudgeSelection } from "../annotations/actions";
 import { useCompare } from "../compare/session";
+import { cancelGesture } from "../geometry/gestures";
+import { closeInstruments } from "../geometry/store";
+import { stopQuiz, useQuiz } from "../revision/quiz";
 import { isTextInput, runCommand } from "./commands";
 
 export type ShortcutGroup = "files" | "edit" | "view" | "tools" | "pages" | "window";
@@ -50,6 +53,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "toggle_properties", keys: ["Mod+Alt+2"], group: "view", label: "toolbar.properties" },
   { id: "toggle_comments", keys: ["Mod+Alt+3"], group: "view", label: "toolbar.comments" },
   { id: "toggle_grading", keys: ["Mod+Alt+4"], group: "view", label: "grading.menu" },
+  { id: "class_next", keys: ["Mod+Enter"], group: "view", label: "class.nextHint", global: true },
+  { id: "class_prev", keys: ["Mod+Shift+Enter"], group: "view", label: "class.prev", global: true },
   { id: "next_page", keys: ["ArrowRight", "Mod+PageDown"], group: "view", label: "toolbar.nextPage" },
   { id: "prev_page", keys: ["ArrowLeft", "Mod+PageUp"], group: "view", label: "toolbar.prevPage" },
   { id: "first_page", keys: ["Home"], group: "view", label: "view.firstPage" },
@@ -203,6 +208,9 @@ export function handleKeyDown(e: KeyboardEvent) {
     return;
   }
 
+  // Un instrument de géométrie qui a le focus se déplace, tourne et se range au clavier.
+  if (!e.altKey && /^(Arrow|Delete$|Backspace$|Enter$)/.test(e.key) && target?.closest("[data-instrument]")) return;
+
   for (const { shortcut, combo } of parsed) {
     if (!matches(combo, e)) continue;
     if ((typing || dialogOpen) && !shortcut.global) break;
@@ -240,6 +248,7 @@ export function handleKeyDown(e: KeyboardEvent) {
 }
 
 function onEscape() {
+  if (cancelGesture()) return;
   const app = useApp.getState();
   if (app.presentation) {
     runCommand("presentation", "ui");
@@ -251,6 +260,10 @@ function onEscape() {
   }
   if (app.editingId) {
     useApp.setState({ editingId: null });
+    return;
+  }
+  if (useQuiz.getState().quiz?.tabId === app.activeTabId && !app.search.open) {
+    stopQuiz();
     return;
   }
   if (app.easyRead && !app.search.open) {
@@ -270,6 +283,8 @@ function onEscape() {
     app.setSearch({ open: false });
     return;
   }
+  // Échap pose le stylo, puis range les instruments de géométrie.
+  if (closeInstruments(app.activeTabId)) return;
   if (tab?.selectedPages.length) app.updateTab(tab.id, { selectedPages: [] });
 }
 

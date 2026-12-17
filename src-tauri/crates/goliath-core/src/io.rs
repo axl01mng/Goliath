@@ -1,6 +1,6 @@
 use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::names::unique_path;
-use crate::pdf::looks_like_pdf;
+use crate::pdf::{has_pdf_extension, looks_like_pdf};
 use crate::time::{file_stamp, local_millis};
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
@@ -139,6 +139,54 @@ pub fn create_backup(source: &Path, backups_dir: &Path, utc_offset_minutes: i32)
     Ok(target)
 }
 
+/// PDF d'un dossier de copies. `folder` : sous-dossier où il se trouve, s'il n'est pas à la racine.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPdf {
+    pub path: PathBuf,
+    pub name: String,
+    pub folder: Option<String>,
+}
+
+/// Nombre maximal de PDF listés dans un dossier.
+const MAX_FOLDER_PDFS: usize = 1000;
+
+/// Liste les PDF d'un dossier. Quand il n'en contient aucun directement, ceux de ses
+/// sous-dossiers sont listés (un dossier par élève), sans aller plus profond.
+pub fn list_pdfs(dir: &Path) -> CoreResult<Vec<FolderPdf>> {
+    let mut found = Vec::new();
+    let subfolders = collect_pdfs(dir, None, &mut found)?;
+    if found.is_empty() {
+        for sub in subfolders {
+            let name = file_name_of(&sub);
+            // Un sous-dossier illisible n'empêche pas de lister les autres.
+            let _ = collect_pdfs(&sub, Some(&name), &mut found);
+        }
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found.truncate(MAX_FOLDER_PDFS);
+    Ok(found)
+}
+
+/// Ajoute les PDF visibles de `dir` à `found` et renvoie ses sous-dossiers visibles.
+fn collect_pdfs(dir: &Path, folder: Option<&str>, found: &mut Vec<FolderPdf>) -> CoreResult<Vec<PathBuf>> {
+    let entries = fs::read_dir(dir).map_err(|e| CoreError::from_io(e, "Lecture du dossier"))?;
+    let mut subfolders = Vec::new();
+    for path in entries.flatten().map(|e| e.path()) {
+        let name = file_name_of(&path);
+        // Fichiers masqués, et fichiers « ._nom.pdf » que macOS laisse sur les clés USB.
+        if name.starts_with('.') || name == "__MACOSX" {
+            continue;
+        }
+        if path.is_dir() {
+            subfolders.push(path);
+        } else if has_pdf_extension(&path) && path.is_file() {
+            found.push(FolderPdf { path, name, folder: folder.map(str::to_owned) });
+        }
+    }
+    Ok(subfolders)
+}
+
 /// Supprime les copies de secours plus anciennes que `max_age_days`. Renvoie le nombre supprimé.
 pub fn prune_old_files(dir: &Path, max_age_days: u64) -> usize {
     let Ok(entries) = fs::read_dir(dir) else { return 0 };
@@ -244,6 +292,26 @@ mod tests {
         assert_eq!(info.name, "a.pdf");
         assert_eq!(info.size, MINIMAL_PDF.len() as u64);
         assert!(!info.read_only);
+    }
+
+    #[test]
+    fn lists_pdfs_of_a_folder() {
+        let dir = TempDir::new();
+        let sub = dir.path().join("Dupont Marie");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("devoir.pdf"), MINIMAL_PDF).unwrap();
+        fs::create_dir_all(dir.path().join("Vide").join("trop loin")).unwrap();
+        fs::write(dir.path().join("Vide").join("trop loin").join("x.pdf"), MINIMAL_PDF).unwrap();
+        let names = |v: Vec<FolderPdf>| v.into_iter().map(|f| (f.folder, f.name)).collect::<Vec<_>>();
+        // Un dossier par élève.
+        assert_eq!(names(list_pdfs(dir.path()).unwrap()), [(Some("Dupont Marie".into()), "devoir.pdf".to_string())]);
+        // Copies à la racine : les sous-dossiers (copies rendues…) sont ignorés.
+        fs::write(dir.path().join("b.PDF"), MINIMAL_PDF).unwrap();
+        fs::write(dir.path().join("a.pdf"), MINIMAL_PDF).unwrap();
+        fs::write(dir.path().join("._a.pdf"), b"x").unwrap();
+        fs::write(dir.path().join("liste.txt"), b"x").unwrap();
+        assert_eq!(names(list_pdfs(dir.path()).unwrap()), [(None, "a.pdf".to_string()), (None, "b.PDF".to_string())]);
+        assert_eq!(list_pdfs(&dir.path().join("absent")).unwrap_err().code, ErrorCode::NotFound);
     }
 
     #[test]

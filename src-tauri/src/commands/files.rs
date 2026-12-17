@@ -3,7 +3,7 @@
 use crate::menu::refresh_menu;
 use crate::scope::{allow_dir, allow_file, ensure_allowed};
 use crate::state::AppState;
-use goliath_core::io::{self as core_io, FileInfo};
+use goliath_core::io::{self as core_io, FileInfo, FolderPdf};
 use goliath_core::names::{sanitize_file_name, unique_path};
 use goliath_core::pdf::{has_pdf_extension, looks_like_pdf, IMAGE_EXTENSIONS};
 use goliath_core::{CoreError, ErrorCode};
@@ -139,6 +139,19 @@ pub async fn pick_folder_dialog<R: Runtime>(
     Ok(Some(to_string(&path)))
 }
 
+/// Liste les PDF d'un dossier choisi par l'utilisateur (copies d'une classe), et y donne accès.
+#[tauri::command]
+pub async fn list_pdfs<R: Runtime>(app: AppHandle<R>, dir: String) -> CmdResult<Vec<FolderPdf>> {
+    let dir = PathBuf::from(dir);
+    // Le dossier lui-même n'est pas dans le périmètre, seulement ce qu'il contient.
+    ensure_allowed(&app, &dir.join("x.pdf"))?;
+    let files = core_io::list_pdfs(&dir)?;
+    for file in &files {
+        allow_file(&app, &file.path);
+    }
+    Ok(files)
+}
+
 #[tauri::command]
 pub async fn pick_image_dialog<R: Runtime>(
     app: AppHandle<R>,
@@ -212,6 +225,7 @@ pub async fn file_info<R: Runtime>(app: AppHandle<R>, path: String) -> CmdResult
 }
 
 /// Enregistre un PDF. Corps : octets du PDF. En-tête `x-goliath-path` : chemin (encodé URL).
+/// En-tête facultatif `x-goliath-remember: false` : ne pas l'ajouter aux fichiers récents.
 #[tauri::command]
 pub async fn save_pdf<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> CmdResult<FileInfo> {
     let path = PathBuf::from(header(&request, "x-goliath-path")?);
@@ -222,7 +236,9 @@ pub async fn save_pdf<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> Cm
     }
     core_io::atomic_write(&path, bytes)?;
     allow_file(&app, &path);
-    remember_recent(&app, &path);
+    if header(&request, "x-goliath-remember").map_or(true, |v| v != "false") {
+        remember_recent(&app, &path);
+    }
     core_io::file_info(&path)
 }
 
@@ -288,6 +304,10 @@ pub async fn export_file<R: Runtime>(
         .set_file_name(&name)
         .set_can_create_directories(true)
         .set_parent(&window);
+    // Simple proposition : c'est toujours l'utilisateur qui choisit où écrire.
+    if let Some(dir) = header(&request, "x-goliath-dir").ok().filter(|d| Path::new(d).is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
     if let Some(ext) = &extension {
         dialog = dialog.add_filter(format!(".{ext}"), &[ext.as_str()]);
     }

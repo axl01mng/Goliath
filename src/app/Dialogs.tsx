@@ -11,6 +11,10 @@ import { getTab, isDirty, useApp, type DialogState } from "../state/store";
 import { Button, Dialog, Logo } from "../components/ui";
 import { SignatureDialog } from "../features/annotations/SignatureDialog";
 import { ExtractDialog, MergeDialog, NewDocumentDialog, SplitDialog } from "../features/pages/PageDialogs";
+import { CompressDialog } from "../features/compress/CompressDialog";
+import { ClassDialog } from "../features/grading/ClassDialog";
+import { RevisionDialog } from "../features/revision/RevisionDialog";
+import { DecorDialog } from "../features/decor/DecorDialog";
 import { OcrDialog } from "../features/ocr/OcrDialog";
 import { PhotosDialog } from "../features/photos/PhotosDialog";
 import { ProtectDialog, UnlockDialog } from "../features/security/SecurityDialogs";
@@ -611,6 +615,14 @@ export function DialogHost() {
           <MathDialog key={dialog.annotationId ?? "new"} tabId={dialog.tabId} annotationId={dialog.annotationId} />
         </Suspense>
       );
+    case "compress":
+      return <CompressDialog />;
+    case "decor":
+      return <DecorDialog />;
+    case "revision":
+      return <RevisionDialog />;
+    case "class":
+      return <ClassDialog />;
     case "protect":
       return <ProtectDialog />;
     case "unlock":

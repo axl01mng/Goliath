@@ -32,6 +32,8 @@ import {
   Redo2,
   Replace,
   Ruler,
+  TriangleRight,
+  VectorSquare,
   Save,
   Scan,
   ScanSearch,
@@ -70,6 +72,7 @@ import { MenuButton, ToolGroupButton, type MenuEntry } from "../components/Menu"
 import { CUSTOM_STAMP, STAMP_PRESETS, stampPreset } from "../features/annotations/stamps";
 import { chooseStamp, runCommand, TOOL_COMMANDS } from "../features/system/commands";
 import { shortcutLabel } from "../features/system/shortcuts";
+import { useGeometry } from "../features/geometry/store";
 import { can } from "../features/security/access";
 import { goToPage, onFocusRequest } from "../features/viewer/viewerEvents";
 import { ZOOM_STEPS } from "../features/viewer/layout";
@@ -160,8 +163,8 @@ const GROUPS: ToolGroup[] = [
     id: "measure",
     label: "toolbar.group.measure",
     tools: [
-      { tool: "measureDistance", label: "tool.measureDistance", icon: icon(<Ruler size={17} />) },
-      { tool: "measurePerimeter", label: "tool.measurePerimeter", icon: icon(<DraftingCompass size={17} />) },
+      { tool: "measureDistance", label: "tool.measureDistance", icon: icon(<RulerDimensionLine size={17} />) },
+      { tool: "measurePerimeter", label: "tool.measurePerimeter", icon: icon(<VectorSquare size={17} />) },
       { tool: "measureArea", label: "tool.measureArea", icon: icon(<Proportions size={17} />) },
     ],
   },
@@ -261,9 +264,13 @@ function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
   const items: MenuEntry[] = [
     commandEntry("new_document", t("newDoc.menu")),
     commandEntry("photos", t("photos.menu")),
+    commandEntry("open_class", t("class.menu")),
     commandEntry("ocr", t("ocr.menu"), { separator: true, disabled: !ready }),
     commandEntry("toggle_grading", t("grading.menu"), { disabled: !ready }),
-    commandEntry("protect", t("security.protect"), { disabled: !ready }),
+    commandEntry("revision", t("revision.menu"), { disabled: !ready }),
+    commandEntry("quiz", t("quiz.menu"), { disabled: !ready }),
+    commandEntry("protect", t("security.protect"), { disabled: !ready, separator: true }),
+    commandEntry("compress", t("compress.menu"), { disabled: !ready }),
     commandEntry("doc_properties", t("docProps.title"), { disabled: !ready }),
     commandEntry("save_text", t("menu.saveText"), { disabled: !ready }),
     reading
@@ -272,6 +279,7 @@ function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
     ...(reading ? [] : [commandEntry("read_document", t("speech.readDocument"), { disabled: !ready })]),
     commandEntry("rotate_ccw", t("sidebar.rotateLeft"), { separator: true, disabled: locked }),
     commandEntry("rotate_cw", t("sidebar.rotateRight"), { disabled: locked }),
+    commandEntry("decor", t("decor.menu"), { disabled: locked }),
     commandEntry("insert_blank", t("sidebar.insertBlank"), { disabled: locked }),
     commandEntry("duplicate_page", t("sidebar.duplicate"), { disabled: locked }),
     commandEntry("delete_page", t("sidebar.delete"), { disabled: locked }),
@@ -356,6 +364,39 @@ function StampButton({ active, disabled }: { active: boolean; disabled: boolean 
       disabled={disabled}
       onClick={() => runCommand("tool_stamp")}
       items={items}
+    />
+  );
+}
+
+/** Rapporteur : demi-disque gradué. */
+function ProtractorIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 18a10 10 0 0 1 20 0Z" />
+      <path d="M12 8v2.5M6.3 12.3l1.6 1.6M17.7 12.3l-1.6 1.6M9.5 18a2.5 2.5 0 0 1 5 0" />
+    </svg>
+  );
+}
+
+/** Instruments de géométrie : chacun se sort et se range depuis le menu. */
+function GeometryButton({ tabId, disabled }: { tabId: string; disabled: boolean }) {
+  const t = useT();
+  const list = useGeometry((s) => s.list);
+  const open = (kind: string) => list.some((i) => i.tabId === tabId && i.kind === kind);
+  return (
+    <MenuButton
+      label={t("geo.title")}
+      icon={<DraftingCompass size={17} />}
+      active={list.some((i) => i.tabId === tabId)}
+      disabled={disabled}
+      width="w-52"
+      align="left"
+      items={[
+        commandEntry("geo_ruler", t("geo.ruler"), { icon: <Ruler size={17} />, checked: open("ruler") }),
+        commandEntry("geo_square", t("geo.square"), { icon: <TriangleRight size={17} />, checked: open("square") }),
+        commandEntry("geo_protractor", t("geo.protractor"), { icon: <ProtractorIcon size={17} />, checked: open("protractor") }),
+        commandEntry("geo_compass", t("geo.compass"), { icon: <DraftingCompass size={17} />, checked: open("compass") }),
+      ]}
     />
   );
 }
@@ -496,6 +537,7 @@ export function Toolbar() {
                 <Signature size={17} />
               </IconButton>,
             ];
+          if (group.id === "measure") return [button, <GeometryButton key="geometry" tabId={tab.id} disabled={locked} />];
           if (group.id === "form")
             return [
               plainTool("editText", "tool.editText", <TextCursorInput size={17} />),

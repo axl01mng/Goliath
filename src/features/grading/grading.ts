@@ -17,6 +17,7 @@ export const GRADE_STEPS = [0.01, 0.1, 0.25, 0.5, 1] as const;
 const MAX_POINTS = 9999;
 const MAX_ROWS = 300;
 const MAX_LABEL = 200;
+export const MAX_STUDENT = 120;
 
 const tidy = (n: number) => Number(n.toFixed(2)) + 0;
 
@@ -90,11 +91,14 @@ export function widestGradeLabel(g: Grading, target: string, lang: "fr" | "en"):
   return `${formatPoints(Math.floor(Math.max(max, 1)) - 0.25, lang)} / ${formatPoints(max, lang)}`;
 }
 
+/** Barème à garder dans le document : il contient au moins une question, ou le nom de l'élève. */
+export const keptGrading = (g: Grading | undefined): Grading | undefined => (g && (g.rows.length || g.student) ? g : undefined);
+
 /** Remplace le barème et met à jour les notes déjà posées ; celles d'une question supprimée partent avec elle. */
 export function withGrading(model: DocModel, grading: Grading | undefined, lang: "fr" | "en"): DocModel {
   const annotations = model.annotations.flatMap((a) => {
     if (a.type !== "stamp" || a.grade === undefined) return [a];
-    const label = grading ? gradeLabel(grading, a.grade, lang) : null;
+    const label = grading?.rows.length ? gradeLabel(grading, a.grade, lang) : null;
     if (label === null) return [];
     return [label === a.label ? a : ({ ...a, label } satisfies StampAnnotation)];
   });
@@ -145,7 +149,8 @@ export function normalizeGrading(value: unknown): Grading | undefined {
     const points = typeof row.points === "number" && Number.isFinite(row.points) && Math.abs(row.points) <= MAX_POINTS ? tidy(row.points) : null;
     return [{ id: row.id, label: typeof row.label === "string" ? row.label.slice(0, MAX_LABEL) : "", max, points }];
   });
-  return rows.length ? { rows, ...scaleOf(raw) } : undefined;
+  const student = typeof raw.student === "string" ? raw.student.trim().slice(0, MAX_STUDENT) : "";
+  return rows.length || student ? { rows, ...scaleOf(raw), ...(student ? { student } : {}) } : undefined;
 }
 
 export function normalizeTemplates(value: unknown): GradingTemplate[] {

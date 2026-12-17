@@ -11,6 +11,7 @@ import { DocumentArea } from "./app/DocumentArea";
 import { TabBar } from "./app/TabBar";
 import { Toasts } from "./app/Toasts";
 import { ReadAloudBar, ReadModeBar } from "./app/ReadingBars";
+import { QuizBar } from "./features/revision/QuizLayer";
 import { RightPanel } from "./app/RightPanel";
 import { Toolbar } from "./app/Toolbar";
 import { WelcomeScreen } from "./app/WelcomeScreen";
@@ -97,6 +98,7 @@ export function App() {
       </main>
       {reading && tab && <ReadModeBar tab={tab} />}
       <ReadAloudBar />
+      {tab && ready && <QuizBar tabId={tab.id} raised={reading} />}
       {presentation && tab && ready && <Presentation tab={tab} />}
       <CompareView />
       <DialogHost />

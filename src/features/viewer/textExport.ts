@@ -7,6 +7,7 @@ import { getPageText } from "../../state/registry";
 import { getTab, toast, useApp } from "../../state/store";
 import { ocrAction } from "../ocr/open";
 import { backend } from "../system/backend";
+import { defaultDir } from "../system/save";
 
 export interface TextItemLike {
   str?: string;
@@ -58,7 +59,7 @@ export async function saveAsText(tabId: string) {
     // UTF-8 avec BOM et fins de ligne Windows : lisible par tous les éditeurs.
     const body = new TextEncoder().encode(`﻿${text.replace(/\n/g, "\r\n")}`);
     const base = stripPdfExtension(tab.filePath ? basename(tab.filePath) : tab.title);
-    const path = await backend.exportFile(`${base}.txt`, body, "text/plain");
+    const path = await backend.exportFile(`${base}.txt`, body, "text/plain", defaultDir(tab));
     if (path) toast("success", t("textExport.done", { name: basename(path) }));
   } catch (err) {
     useApp.getState().dismissToast(progress);

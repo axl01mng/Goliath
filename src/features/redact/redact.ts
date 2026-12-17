@@ -3,8 +3,7 @@
  * le contenu des zones marquées a été supprimé, puis l'ouvre dans un nouvel onglet.
  */
 import { t } from "../../i18n";
-import { dirname, stripPdfExtension } from "../../lib/bytes";
-import { usePrefs } from "../../state/prefs";
+import { stripPdfExtension } from "../../lib/bytes";
 import { getTab, toast, toolStyle, useApp } from "../../state/store";
 import type { DocModel, RedactAnnotation, Tab } from "../../state/types";
 import { newAnnotationBase } from "../annotations/actions";
@@ -14,7 +13,7 @@ import { isEditedText } from "../export/exportPdf";
 import type { RedactMark, RedactPage, RedactResult } from "../export/redactPdf";
 import { backend } from "../system/backend";
 import { openPath, samePath, suggestedName } from "../system/documents";
-import { exportInputFor } from "../system/save";
+import { defaultDir, exportInputFor } from "../system/save";
 import { AnnotationMode, loadPdf } from "../viewer/pdfjs";
 import type { LocateHit, LocateQuery, LocateResult } from "./locate";
 import { marksOf, modelToRedact, redactMarks, redactPages } from "./marks";
@@ -71,7 +70,7 @@ async function pageImages(bytes: Uint8Array, indices: number[], pages: RedactPag
 /** Produit les octets du document caviardé (sans rien écrire sur le disque). */
 export async function redactedBytes(tab: Tab, removeHidden: boolean): Promise<RedactResult> {
   const { model } = modelToRedact(tab.model);
-  const { bytes } = await exportDocument(exportInputFor(tab, model, { plain: true }));
+  const { bytes } = await exportDocument(exportInputFor(tab, model, { plain: true, fixedDecor: true }));
   const pages = redactPages(tab.model);
   const marks = marksOf(tab.model);
   let result = await redactDocument({ bytes, marks, pages, removeHidden });
@@ -90,8 +89,7 @@ export async function applyRedaction(tabId: string, removeHidden: boolean): Prom
   const marks = marksOf(tab.model);
   if (!marks.length) return;
   const name = `${stripPdfExtension(suggestedName(tab))} ${t("redact.suffix")}.pdf`;
-  const dir = usePrefs.getState().saveFolder || (tab.filePath && !tab.filePath.startsWith("browser") ? dirname(tab.filePath) : null);
-  const path = await backend.savePdfDialog(name, dir, t("redact.saveTitle"));
+  const path = await backend.savePdfDialog(name, defaultDir(tab), t("redact.saveTitle"));
   if (!path) return;
   // Ni l'original, ni un document ouvert ne doivent être écrasés par la copie.
   if (useApp.getState().tabs.some((x) => x.filePath && samePath(x.filePath, path))) {

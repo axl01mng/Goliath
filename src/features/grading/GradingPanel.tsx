@@ -10,6 +10,7 @@ import { toast, useApp } from "../../state/store";
 import type { Grading, Tab } from "../../state/types";
 import { MenuButton } from "../../components/Menu";
 import { Button, cx, IconButton, inputClass } from "../../components/ui";
+import { ClassBar } from "./ClassBar";
 import { remarksOf, samePlacing, saveRemarks, startPlacing, updateGrading } from "./actions";
 import { emptyGrading, formatPoints, fromTemplate, GRADE_STEPS, GRADE_TOTAL, gradingTotals, nextRow, parsePoints, toTemplate } from "./grading";
 
@@ -65,7 +66,11 @@ function PointsInput({
       onBlur={() => setDraft(null)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter") onEnter?.(e.currentTarget, e.shiftKey);
+        if (e.key === "Enter") {
+          // Sans quoi la même frappe activerait le bouton qui reçoit le focus.
+          e.preventDefault();
+          onEnter?.(e.currentTarget, e.shiftKey);
+        }
         if (e.key === "Escape") e.currentTarget.blur();
       }}
       className={cx(inputClass, "px-1 text-center tabular-nums", (invalid || over) && "border-amber-500 text-amber-800 dark:text-amber-300", className)}
@@ -88,7 +93,9 @@ function Scheme({ tab, grading }: { tab: Tab; grading: Grading }) {
   // Entrée passe aux points de la question suivante (Maj + Entrée : la précédente).
   const step = (input: HTMLInputElement, back: boolean) => {
     const all = [...(list.current?.querySelectorAll<HTMLInputElement>("[data-points] input") ?? [])];
-    all[all.indexOf(input) + (back ? -1 : 1)]?.focus();
+    // Après la dernière question d'une copie de la classe : le bouton de la copie suivante.
+    const next = all[all.indexOf(input) + (back ? -1 : 1)] ?? (back ? null : document.querySelector<HTMLElement>("[data-next-copy]"));
+    next?.focus();
   };
 
   useEffect(() => {
@@ -253,7 +260,7 @@ function Templates({ tab }: { tab: Tab }) {
                 type="button"
                 title={t("grading.templateUse", { name: tpl.name })}
                 disabled={tab.locked}
-                onClick={() => updateGrading(tab.id, () => fromTemplate(tpl))}
+                onClick={() => updateGrading(tab.id, (g) => ({ ...fromTemplate(tpl), ...(g.student ? { student: g.student } : {}) }))}
                 className="min-w-0 flex-1 px-2 py-1.5 text-left disabled:opacity-40"
               >
                 <span className="block truncate text-[12.5px]">{tpl.name}</span>
@@ -422,6 +429,7 @@ export function GradingPanel({ tab }: { tab: Tab }) {
 
   return (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
+      <ClassBar tab={tab} />
       {tab.locked && <p className="mb-3 rounded-md bg-black/5 p-2 text-[12px] leading-snug dark:bg-white/10">{t("grading.locked")}</p>}
       {placing && (
         <p role="status" className="sticky top-0 z-10 mb-3 rounded-md bg-accent-100 p-2 text-[12px] leading-snug text-accent-900 shadow-sm dark:bg-accent-900 dark:text-accent-100">

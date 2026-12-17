@@ -9,9 +9,11 @@ import { customLayerConfig, getPageText, getPdfPage } from "../../state/registry
 import { useApp } from "../../state/store";
 import type { PageModel, Tool } from "../../state/types";
 import { AnnotationLayer } from "../annotations/AnnotationLayer";
+import { DecorLayer } from "../decor/DecorLayer";
 import { isFormTool } from "../forms/fields";
 import { FormLayer } from "../forms/FormLayer";
 import { fieldRenderMode } from "../forms/forms";
+import { QuizLayer } from "../revision/QuizLayer";
 import type { PageBox } from "./layout";
 import { LinkLayer } from "./LinkLayer";
 import { RenderingCancelledException, TextLayer } from "./pdfjs";
@@ -277,9 +279,11 @@ export const PageView = memo(function PageView({ tabId, page, pageIndex, box, zo
       {page.kind === "pdf" && (
         <TextLayerView tabId={tabId} page={page} pageIndex={pageIndex} zoom={zoom} selectable={selectable} pageRef={pageRef} />
       )}
+      <DecorLayer tabId={tabId} page={page} pageIndex={pageIndex} />
       {interactive && page.kind === "pdf" && <LinkLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select" || tool === "hand"} />}
       <AnnotationLayer tabId={tabId} page={page} zoom={zoom} width={box.width} height={box.height} pageRef={pageRef} interactive={interactive} fileFields={showForms && page.kind === "pdf"} />
       {interactive && !isFormTool(tool) && <FormLayer tabId={tabId} page={page} zoom={zoom} active={tool === "select"} fromFile={showForms && page.kind === "pdf"} />}
+      <QuizLayer tabId={tabId} page={page} zoom={zoom} />
     </div>
   );
 });

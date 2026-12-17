@@ -13,6 +13,8 @@ import { clamp } from "../../lib/geometry";
 import { usePrefs } from "../../state/prefs";
 import { getTab, useApp } from "../../state/store";
 import type { NavPosition, PageModel, Tab, Tool } from "../../state/types";
+import { GeometryLayer } from "../geometry/GeometryLayer";
+import { GUIDED_TOOLS, useGeometry } from "../geometry/store";
 import {
   clampZoom,
   computeLayout,
@@ -137,6 +139,8 @@ export function Viewer({ tab }: { tab: Tab }) {
   // scrollTop dans les limites avant que l'ancre soit recalculée : on part donc de cette valeur.
   const lastScroll = useRef({ top: tab.view.scrollTop, left: tab.view.scrollLeft });
   const tool = useApp((s) => s.tool);
+  /** Instrument de géométrie posé sur les autres. */
+  const instrument = useGeometry((s) => s.list.findLast((i) => i.tabId === tab.id)?.kind);
   const autoScrolling = useApp((s) => s.autoScroll === tab.id);
   const updateTab = useApp((s) => s.updateTab);
   const scrollMode = usePrefs((s) => s.scrollMode);
@@ -660,7 +664,7 @@ export function Viewer({ tab }: { tab: Tab }) {
     const [first, last] = visibleRange(layout, scroll.top, size.h || 800, 1);
     for (let i = first; i <= last; i++) visible.push(i);
   }
-  const hint = HINTS[tool];
+  const hint = instrument && GUIDED_TOOLS.includes(tool) ? (instrument === "compass" ? "geo.hintCompass" : "geo.hint") : HINTS[tool];
   const cursor = panning ? "grabbing" : CURSORS[tool];
   const gridSize = 28.3465 * zoom * (96 / 72);
   const mq = marquee
@@ -700,6 +704,7 @@ export function Viewer({ tab }: { tab: Tab }) {
               showForms={forms.has(pages[i].id)}
             />
           ))}
+          <GeometryLayer tab={tab} layout={layout} zoom={zoom} visible={visible} paged={scrollMode === "page"} />
           {mq && <div className={`marquee ${marquee!.tool}`} style={mq} aria-hidden="true" />}
         </div>
       </div>

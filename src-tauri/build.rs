@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "pick_folder_dialog",
     "pick_image_dialog",
     "pick_images_dialog",
+    "list_pdfs",
     "read_pdf",
     "read_image",
     "file_info",

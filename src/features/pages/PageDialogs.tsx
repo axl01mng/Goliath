@@ -12,7 +12,7 @@ import { exportDocument, splitDocument } from "../export/client";
 import { backend } from "../system/backend";
 import { loadWithPassword } from "../security/prompt";
 import { createTab, errorFor, importEdits, newDocument, type LoadedSource } from "../system/documents";
-import { exportInputFor } from "../system/save";
+import { defaultDir, exportInputFor } from "../system/save";
 import {
   clampPageCount,
   DEFAULT_NEW_DOCUMENT,
@@ -330,7 +330,7 @@ export function ExtractDialog() {
     if (!parsed.ok) return;
     const indices = flattenGroups(parsed.groups);
     const base = stripPdfExtension(tab.filePath ? basename(tab.filePath) : tab.title);
-    const path = await backend.savePdfDialog(`${base} (extrait).pdf`, null, t("extract.title"));
+    const path = await backend.savePdfDialog(`${base} (extrait).pdf`, defaultDir(tab), t("extract.title"));
     if (!path) return;
     setBusy(true);
     try {

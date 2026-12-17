@@ -8,6 +8,7 @@ import { bootParams, isTauri } from "../../lib/platform";
 import { usePrefs } from "../../state/prefs";
 import { activeTab, isDirty, useApp } from "../../state/store";
 import { startPenTracking } from "../annotations/pen";
+import { startClassTracking } from "../grading/classActions";
 import { openPhotos } from "../photos/open";
 import { ensure } from "../security/access";
 import { flushAll, recoverableSessions, restoreSession, startAutosave } from "./autosave";
@@ -174,6 +175,7 @@ export async function startIntegration(): Promise<() => void> {
   cleanups.push(useApp.subscribe(updateTitle));
   cleanups.push(startAutosave());
   cleanups.push(startPenTracking());
+  cleanups.push(startClassTracking());
 
   window.addEventListener("keydown", handleKeyDown, { capture: true });
   cleanups.push(() => window.removeEventListener("keydown", handleKeyDown, { capture: true }));

@@ -36,6 +36,8 @@ import { DEFAULT_SIZES, fieldKindOf, isField, isFormTool, isToggle } from "../fo
 import { loadFileFields, pageWidgets } from "../forms/forms";
 import { openMath } from "../math/actions";
 import { fieldFromWidget } from "../forms/widgets";
+import type { Guide } from "../geometry/instruments";
+import { decimalMark, guideFor, GUIDED_TOOLS, setHover, setReadout, useGeometry } from "../geometry/store";
 import { placeAt } from "../grading/actions";
 import { sampleColors, spanFontStyle } from "./editText";
 import {
@@ -99,6 +101,8 @@ const ERASER_RADIUS = 10;
 const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="10" fill="rgba(255,255,255,0.35)" stroke="#111827" stroke-width="1"/></svg>',
 )}") 11 11, crosshair`;
+/** Distance d'un instrument, en pixels, à partir de laquelle le trait suit son bord. */
+const guideReach = (e: PointerEvent) => (e.pointerType === "touch" ? 20 : 12);
 /** Délai maximal entre deux clics d'un double-clic (fin d'un polygone). */
 const DOUBLE_CLICK_MS = 400;
 const POLY_EVENT = "goliath:poly-start";
@@ -107,7 +111,7 @@ type Drag =
   | { kind: "move"; ids: string[]; start: Point; startClient: Point; delta: Point; moved: boolean }
   | { kind: "resize"; id: string; handle: Handle; start: Point; origin: Annotation; preview: Annotation }
   | { kind: "vertex"; id: string; index: number; origin: Annotation; preview: Annotation }
-  | { kind: "create"; tool: Tool; start: Point; current: Point; points: InkPoint[]; shift: boolean }
+  | { kind: "create"; tool: Tool; start: Point; current: Point; points: InkPoint[]; shift: boolean; /** Bord d'un instrument de géométrie que le trait suit. */ guide?: Guide | null }
   | { kind: "erase"; last: Point; key: string }
   | { kind: "zone"; tool: Tool; start: Point; current: Point; startClient: Point; /** Rectangle tracé (pas de sélection de texte). */ box?: boolean };
 
@@ -488,7 +492,9 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         e.preventDefault();
         e.stopPropagation();
         window.getSelection()?.removeAllRanges();
-        setDrag({ kind: "create", tool: currentTool, start: p, current: p, points: [inkPoint(p, e)], shift: e.shiftKey });
+        const guide = guideFor(tabId, page.id, p, currentTool, guideReach(e) / s);
+        if (guide) setReadout({ pageId: page.id, at: guide.project(p), text: guide.describe(p, p, decimalMark()), dot: true });
+        setDrag({ kind: "create", tool: currentTool, start: p, current: p, points: [inkPoint(p, e)], shift: e.shiftKey, guide });
         return;
       }
 
@@ -523,6 +529,12 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         return;
       }
       const hoverTool = useApp.getState().tool;
+      // Près d'un instrument, montre le point du bord d'où partirait le trait.
+      if (!dragRef.current && useGeometry.getState().list.length && !locked && GUIDED_TOOLS.includes(hoverTool)) {
+        const p = toBase(e.clientX, e.clientY);
+        const guide = e.buttons || e.pointerType === "touch" ? null : guideFor(tabId, page.id, p, hoverTool, guideReach(e) / s);
+        setHover(guide && { pageId: page.id, at: guide.project(p), text: guide.describe(p, p, decimalMark()), dot: true });
+      }
       if (dragRef.current || (hoverTool !== "select" && !isFormTool(hoverTool))) {
         if (el.dataset.hover) {
           delete el.dataset.hover;
@@ -544,7 +556,12 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
 
     el.addEventListener("pointerdown", onPointerDown, { capture: true });
     el.addEventListener("pointermove", onHover);
+    const onLeave = () => {
+      if (!dragRef.current && useGeometry.getState().readout?.pageId === page.id) setHover(null);
+    };
+    el.addEventListener("pointerleave", onLeave);
     return () => {
+      el.removeEventListener("pointerleave", onLeave);
       el.removeEventListener("pointerdown", onPointerDown, { capture: true });
       el.removeEventListener("pointermove", onHover);
     };
@@ -552,6 +569,10 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
 
   // Suivi du geste en cours (fenêtre entière, pour ne pas le perdre hors de la page).
   const dragging = drag !== null;
+  const guiding = drag?.kind === "create" && !!drag.guide;
+  useEffect(() => {
+    if (guiding) return () => setReadout(null);
+  }, [guiding]);
   useEffect(() => {
     if (!dragging) return;
     const onMove = (e: PointerEvent) => {
@@ -575,7 +596,8 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         case "create": {
           const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
           const points = d.points;
-          if (d.tool === "ink") for (const ev of events.length ? events : [e]) points.push(inkPoint(toBase(ev.clientX, ev.clientY), ev, points[points.length - 1]));
+          if (d.guide) setReadout({ pageId: page.id, at: d.guide.project(p), text: d.guide.describe(d.start, p, decimalMark()), dot: true });
+          else if (d.tool === "ink") for (const ev of events.length ? events : [e]) points.push(inkPoint(toBase(ev.clientX, ev.clientY), ev, points[points.length - 1]));
           setDrag({ ...d, current: p, points, shift: e.shiftKey });
           break;
         }
@@ -611,7 +633,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
     };
-  }, [dragging, toBase, finishDrag, erase]);
+  }, [dragging, toBase, finishDrag, erase, page.id]);
 
   // ------------------------------------------------------------------------------------------
   // Rendu
@@ -773,22 +795,23 @@ function polyDraftAnnotation(page: PageModel, poly: PolyDraft): Annotation | nul
 function draftAnnotation(page: PageModel, d: CreateDrag, s: number): Annotation | null {
   const style = toolStyle(d.tool);
   const base = { id: "draft", pageId: page.id };
-  const end = d.shift ? snapAngle(d.start, d.current) : d.current;
+  const start = d.guide?.project(d.start) ?? d.start;
+  const end = d.guide?.project(d.current) ?? (d.shift ? snapAngle(d.start, d.current) : d.current);
   switch (d.tool) {
     case "ink":
-      return { ...base, type: "ink", paths: [d.points], color: style.color, width: style.width, opacity: style.opacity };
+      return { ...base, type: "ink", paths: [d.guide?.path(d.start, d.current) ?? d.points], color: style.color, width: style.width, opacity: style.opacity };
     case "rect":
     case "ellipse":
       return { ...base, type: d.tool, rect: constrain(d.start, d.current, d.shift), color: style.color, fill: style.fill, width: style.width, opacity: style.opacity };
     case "arrow":
     case "line":
-      return { ...base, type: d.tool, from: d.start, to: end, color: style.color, width: style.width, opacity: style.opacity };
+      return { ...base, type: d.tool, from: start, to: end, color: style.color, width: style.width, opacity: style.opacity };
     case "measureDistance":
       return {
         ...base,
         type: "measure",
         kind: "distance",
-        points: [d.start, end],
+        points: [start, end],
         color: style.color,
         width: style.width,
         opacity: style.opacity,
@@ -882,7 +905,7 @@ function createFromDrag(tabId: string, page: PageModel, d: CreateDrag, s: number
   if (!draft) return;
   switch (draft.type) {
     case "ink": {
-      addAnnotation(tabId, { ...draft, ...base, paths: [simplifyInk(d.points, draft.width)] }, false);
+      addAnnotation(tabId, { ...draft, ...base, paths: d.guide ? draft.paths : [simplifyInk(d.points, draft.width)] }, false);
       return;
     }
     case "rect":
@@ -894,6 +917,7 @@ function createFromDrag(tabId: string, page: PageModel, d: CreateDrag, s: number
     }
     case "arrow":
     case "line": {
+      if (tiny && d.guide) return;
       const to = tiny ? { x: d.start.x + 80, y: d.start.y } : draft.to;
       addAnnotation(tabId, { ...draft, ...base, to });
       return;

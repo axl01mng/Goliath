@@ -130,8 +130,9 @@ async function decrypt(bytes: Uint8Array, opener?: Opener) {
 /**
  * Charge un PDF pour l'affichage. Si le fichier contient des annotations modifiables créées par
  * Goliath, elles sont retirées du PDF affiché et renvoyées pour être recréées dans le calque.
+ * `part` : ses pages vont dans un autre document, avec leurs numéros et leur filigrane tels quels.
  */
-export async function loadSource(file: Uint8Array, opener?: Opener): Promise<LoadedSource> {
+export async function loadSource(file: Uint8Array, opener?: Opener, part = false): Promise<LoadedSource> {
   const opened = await decrypt(file, opener);
   let bytes = opened?.bytes ?? file;
   let pdf = await loadPdf(bytes, opened || typeof opener !== "string" ? undefined : opener);
@@ -139,7 +140,7 @@ export async function loadSource(file: Uint8Array, opener?: Opener): Promise<Loa
   let edits: ImportedEdits | null = null;
   if (!unsupported && (await hasGoliathEdits(pdf))) {
     try {
-      const stripped = await stripEdits(bytes);
+      const stripped = await stripEdits(bytes, part);
       if (stripped) {
         const clean = await loadPdf(stripped.bytes);
         await pdf.loadingTask.destroy();
@@ -155,11 +156,16 @@ export async function loadSource(file: Uint8Array, opener?: Opener): Promise<Loa
   return { pdf, bytes, security: opened?.security ?? null, owner: opened?.owner ?? true, unsupported, edits, pages };
 }
 
-/** Recrée les annotations importées sur les pages du modèle. */
+/** Recrée les annotations importées sur les pages du modèle, avec leurs images. */
 export function importEdits(tabId: string, edits: ImportedEdits, pages: PageModel[]): Annotation[] {
   for (const asset of edits.assets) {
     void createImageAsset(asset.id, asset.mime, asset.bytes).then((a) => addAsset(tabId, a));
   }
+  return placeEdits(edits, pages);
+}
+
+/** Annotations importées, rattachées aux pages du modèle. */
+export function placeEdits(edits: ImportedEdits, pages: PageModel[]): Annotation[] {
   // Une note dont la question n'est pas dans le barème importé devient un simple tampon.
   const targets = new Set([...(edits.grading ? [GRADE_TOTAL] : []), ...(edits.grading?.rows ?? []).map((r) => r.id)]);
   const out: Annotation[] = [];
@@ -233,7 +239,7 @@ async function finishLoading(tabId: string, bytes: Uint8Array, path: string | nu
   if (loaded.security) res.vault = loaded.security;
   const pages = pagesFromSource(BASE_KEY, loaded.pages);
   const annotations = loaded.edits ? importEdits(tabId, loaded.edits, pages) : [];
-  const model: DocModel = { pages, annotations, formValues: {}, ...(loaded.edits?.grading ? { grading: loaded.edits.grading } : {}), ...(loaded.security ? { security: loaded.security } : {}) };
+  const model: DocModel = { pages, annotations, formValues: {}, ...(loaded.edits?.grading ? { grading: loaded.edits.grading } : {}), ...(loaded.edits?.decor ? { decor: loaded.edits.decor } : {}), ...(loaded.security ? { security: loaded.security } : {}) };
   const access = loaded.unsupported ? { locked: true, restrictions: null } : accessFor(loaded.security, loaded.owner);
 
   let readOnly = false;
@@ -271,18 +277,25 @@ async function finishLoading(tabId: string, bytes: Uint8Array, path: string | nu
   }
 }
 
+export interface OpenOptions {
+  /** L'ajouter aux fichiers récents (vrai par défaut). */
+  remember?: boolean;
+  /** Affichage de départ (zoom). */
+  view?: ViewState;
+}
+
 /** Ouvre un fichier PDF dans un nouvel onglet (ou active l'onglet qui l'affiche déjà). */
-export async function openPath(path: string, opener?: Opener): Promise<void> {
+export async function openPath(path: string, opener?: Opener, options: OpenOptions = {}): Promise<void> {
   const app = useApp.getState();
   const existing = app.tabs.find((tab) => tab.filePath && samePath(tab.filePath, path));
   if (existing) {
     app.setActiveTab(existing.id);
     return;
   }
-  const tab = createTab({ title: basename(path), filePath: path });
+  const tab = createTab({ title: basename(path), filePath: path, ...(options.view ? { view: options.view } : {}) });
   app.addTab(tab);
   try {
-    const bytes = await backend.readPdf(path);
+    const bytes = await backend.readPdf(path, options.remember ?? true);
     await finishLoading(tab.id, bytes, path, opener);
   } catch (err) {
     useApp.getState().updateTab(tab.id, { status: "error", error: errorFor(err, basename(path)) });
@@ -303,9 +316,10 @@ export async function openBytes(bytes: Uint8Array, title: string, filePath: stri
 
 /**
  * Ajoute un PDF que Goliath vient de produire (photos…) : à la fin du document `into`, ou dans un
- * nouvel onglet, pas encore enregistré. Renvoie l'onglet et le nombre de pages.
+ * nouvel onglet, pas encore enregistré (`folder` : dossier à proposer). Renvoie l'onglet et le nombre
+ * de pages.
  */
-export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: string | null): Promise<{ tabId: string; pages: number }> {
+export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: string | null, folder: string | null = null): Promise<{ tabId: string; pages: number }> {
   const loaded = await loadSource(bytes);
   const app = useApp.getState();
   const target = into ? getTab(into) : undefined;
@@ -313,7 +327,7 @@ export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: st
     await loaded.pdf.loadingTask.destroy();
     throw new Error(title);
   }
-  const tab = target ? null : createTab({ title });
+  const tab = target ? null : createTab({ title, folder });
   const tabId = target?.id ?? tab!.id;
   const res = resources(tabId);
   const key = `src-${uid()}`;

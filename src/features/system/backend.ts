@@ -16,6 +16,13 @@ export interface FileInfo {
   modifiedMs: number | null;
 }
 
+/** PDF d'un dossier de copies ; `folder` : sous-dossier, s'il n'est pas à la racine. */
+export interface FolderPdf {
+  path: string;
+  name: string;
+  folder: string | null;
+}
+
 export interface RecentFile {
   path: string;
   name: string;
@@ -149,6 +156,15 @@ export const backend = {
     return call("pick_folder_dialog", { title, defaultDir: defaultDir ?? null });
   },
 
+  /** PDF du dossier choisi, ou de ses sous-dossiers s'il n'en contient aucun directement. */
+  async listPdfs(dir: string): Promise<FolderPdf[]> {
+    if (!isTauri()) {
+      if (!browserFiles.size) await registerBrowserFiles(await pickBrowserFiles("application/pdf,.pdf", true));
+      return [...browserFiles.keys()].filter((p) => /\.pdf$/i.test(p)).map((path) => ({ path, name: basename(path), folder: null }));
+    }
+    return call("list_pdfs", { dir });
+  },
+
   async pickImageDialog(title?: string): Promise<string | null> {
     if (!isTauri()) {
       const [path] = await registerBrowserFiles(await pickBrowserFiles("image/*", false));
@@ -180,14 +196,14 @@ export const backend = {
     return call("file_info", { path });
   },
 
-  async savePdf(path: string, bytes: Uint8Array): Promise<FileInfo> {
+  async savePdf(path: string, bytes: Uint8Array, remember = true): Promise<FileInfo> {
     if (!isTauri()) {
       const name = basename(path.replace(/^browser(-save)?:/, ""));
       download(bytes, name);
       if (path.startsWith("browser:")) browserFiles.set(path, bytes.slice());
       return { path, name, size: bytes.length, readOnly: false, modifiedMs: Date.now() };
     }
-    return callBinary("save_pdf", bytes, { "x-goliath-path": path });
+    return callBinary("save_pdf", bytes, { "x-goliath-path": path, ...(remember ? {} : { "x-goliath-remember": "false" }) });
   },
 
   async writePdfInFolder(dir: string, name: string, bytes: Uint8Array): Promise<string> {
@@ -306,7 +322,7 @@ export const backend = {
    * Enregistre des données (texte, pièce jointe, image) dans un fichier choisi par
    * l'utilisateur. Renvoie le chemin écrit, ou null si l'utilisateur annule.
    */
-  async exportFile(name: string, bytes: Uint8Array, mime = "application/octet-stream"): Promise<string | null> {
+  async exportFile(name: string, bytes: Uint8Array, mime = "application/octet-stream", dir: string | null = null): Promise<string | null> {
     if (!isTauri()) {
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
       const a = document.createElement("a");
@@ -316,6 +332,6 @@ export const backend = {
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return name;
     }
-    return callBinary("export_file", bytes, { "x-goliath-name": name });
+    return callBinary("export_file", bytes, { "x-goliath-name": name, ...(dir ? { "x-goliath-dir": dir } : {}) });
   },
 };

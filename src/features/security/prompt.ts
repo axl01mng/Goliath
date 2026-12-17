@@ -34,7 +34,7 @@ export async function loadWithPassword(bytes: Uint8Array, name: string, reuse: b
   for (;;) {
     let loaded: LoadedSource | null = null;
     try {
-      loaded = await loadSource(bytes, password);
+      loaded = await loadSource(bytes, password, true);
     } catch (err) {
       if (!(err instanceof PdfPasswordError)) throw err;
     }

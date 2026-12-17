@@ -56,6 +56,11 @@ export interface Prefs {
   /** Correction : barèmes gardés, et commentaires réutilisables (null : liste proposée). */
   gradingTemplates: GradingTemplate[];
   remarks: string[] | null;
+  /** Mode classe : dernier dossier de copies, et note posée d'office sur chaque copie corrigée. */
+  classFolder: string | null;
+  classAutoGrade: boolean;
+  /** Fiche de révision : sens donné à chaque couleur de surligneur (« Définitions »). */
+  highlightNames: Record<string, string>;
 }
 
 const initialLanguage = (): Lang => {
@@ -91,6 +96,9 @@ export const DEFAULT_PREFS: Prefs = {
   rulerHeight: RULER_HEIGHTS.default,
   gradingTemplates: [],
   remarks: null,
+  classFolder: null,
+  classAutoGrade: true,
+  highlightNames: {},
 };
 
 interface PrefsStore extends Prefs {
@@ -127,7 +135,7 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   if (raw.defaultZoom === "width" || raw.defaultZoom === "page") out.defaultZoom = raw.defaultZoom;
   else if (typeof raw.defaultZoom === "number" && raw.defaultZoom >= 0.25 && raw.defaultZoom <= 6) out.defaultZoom = raw.defaultZoom;
   if (typeof raw.saveFolder === "string" || raw.saveFolder === null) out.saveFolder = raw.saveFolder;
-  for (const key of ["flattenOnSave", "autoUpdate", "sidebarOpen", "propertiesOpen", "penPressure", "palmRejection", "readingRuler"] as const) {
+  for (const key of ["flattenOnSave", "autoUpdate", "sidebarOpen", "propertiesOpen", "penPressure", "palmRejection", "readingRuler", "classAutoGrade"] as const) {
     if (typeof raw[key] === "boolean") out[key] = raw[key];
   }
   if (raw.rightPanel === "properties" || raw.rightPanel === "comments" || raw.rightPanel === "grading") out.rightPanel = raw.rightPanel;
@@ -148,6 +156,11 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   if (typeof raw.rulerHeight === "number" && Number.isFinite(raw.rulerHeight)) out.rulerHeight = clampRuler(raw.rulerHeight);
   out.gradingTemplates = normalizeTemplates(raw.gradingTemplates);
   out.remarks = normalizeRemarks(raw.remarks);
+  if (typeof raw.classFolder === "string") out.classFolder = raw.classFolder;
+  if (raw.highlightNames && typeof raw.highlightNames === "object") {
+    const names = Object.entries(raw.highlightNames).filter(([key, name]) => /^_?#[0-9a-f]{6}$/.test(key) && typeof name === "string");
+    out.highlightNames = Object.fromEntries(names.slice(0, 100).map(([key, name]) => [key, name.slice(0, 60)]));
+  }
   return out;
 }
 

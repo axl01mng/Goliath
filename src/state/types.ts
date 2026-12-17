@@ -10,6 +10,7 @@
  * C'est ce que l'utilisateur voit quand la rotation ajoutée par Goliath vaut 0.
  */
 import type { PdfSecurity } from "../features/security/security";
+import type { PageDecor } from "../features/decor/decor";
 
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -350,6 +351,8 @@ export interface GradingRow {
 
 /** Barème de correction d'une copie. */
 export interface Grading {
+  /** Nom de l'élève, s'il a été saisi (sinon : celui du fichier). */
+  student?: string;
   rows: GradingRow[];
   /** Note ramenée sur ce total (null : total des points du barème). */
   outOf: number | null;
@@ -368,6 +371,8 @@ export interface DocModel {
   takenFields?: string[];
   /** Barème de la copie, s'il y en a un. */
   grading?: Grading;
+  /** Numéros de page, en-tête, pied de page et filigrane. */
+  decor?: PageDecor;
   /**
    * Protection appliquée à l'enregistrement (celle du fichier, ou une nouvelle). Null ou absente :
    * document ordinaire. Contient la clé : à n'écrire sur le disque que dans une session chiffrée.
@@ -407,6 +412,8 @@ export interface Tab {
   id: string;
   title: string;
   filePath: string | null;
+  /** Document neuf : dossier proposé au premier enregistrement. */
+  folder?: string | null;
   status: "loading" | "password" | "ready" | "error";
   error?: TabError;
   passwordRetry?: boolean;

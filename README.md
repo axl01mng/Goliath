@@ -82,6 +82,17 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   total calculé et arrondi, note et points posés sur la copie et mis à jour tout seuls,
   commentaires réutilisables d'une copie à l'autre, barèmes gardés pour toute la classe. Des
   tampons d'école (Vu, Très bien, À revoir…) complètent les autres.
+- **Corriger une classe** (écran d'accueil, ou Fichier > Corriger une classe…) : on choisit le dossier
+  des copies, un PDF par élève, et on passe de l'une à l'autre avec le même barème ; la copie
+  quittée est enregistrée. Le tableau de la classe montre l'avancement, la moyenne, la médiane et
+  les questions les moins réussies. Les notes s'enregistrent dans un fichier pour Excel, et les
+  copies à rendre dans un autre dossier.
+- **Instruments de géométrie** (barre d'outils, ou Outils > Géométrie) : règle, équerre, rapporteur
+  et compas à l'échelle de la feuille (1 cm à l'écran vaut 1 cm une fois la page imprimée en taille
+  réelle). On les déplace et on les tourne à la souris, au doigt ou à deux doigts. Un trait commencé
+  près d'un bord le suit exactement, et la longueur ou l'angle s'affiche. L'équerre glisse contre la
+  règle ; la pointe du compas et le zéro de la règle se posent sur les points déjà tracés et sur les
+  croisements d'arcs. Seuls les tracés sont enregistrés et imprimés, pas les instruments.
 - Mesures : distance, périmètre et aire, avec une échelle réglable (par exemple 1 cm = 2 m).
 - Panneau Commentaires : liste par page, recherche, filtres par statut et par auteur, réponses,
   statut de révision (accepté, refusé, annulé, terminé). Un clic sur un commentaire l'affiche dans
@@ -104,9 +115,19 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   la ligne ne bouge pas. Si aucun texte ne peut être retiré (page numérisée, police non prise en
   charge), le nouveau texte est posé sur un cache de la couleur du fond, et un message le signale.
 - Marques pour les formulaires papier (coche, croix, point).
+- **Numéros de page, en-tête, pied de page et filigrane** (Outils > Pages) : les numéros suivent
+  quand on ajoute, retire ou déplace des pages, et tout reste modifiable à la réouverture.
 - Pages : réordonner (glisser-déposer), pivoter, supprimer, dupliquer, insérer une page blanche.
 - Fusion de plusieurs PDF, découpage, extraction de pages.
 - Annuler / rétablir : Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Maj+Z sur macOS).
+
+**Réviser un cours**
+- **Fiche de révision** (Outils > Fiche de révision…) : Goliath rassemble les passages surlignés,
+  par couleur (définitions, dates, formules…) ou dans l'ordre du cours, avec la phrase autour des
+  mots isolés et les schémas surlignés. La fiche est mise en page pour tenir sur une ou deux
+  feuilles A4 quand c'est possible. Les surlignages faits dans un autre logiciel sont repris aussi.
+- **Se tester** : les mots surlignés sont cachés dans le document, et on les découvre un par un
+  (Espace : suivant, Maj+Espace : revenir). Le document n'est pas modifié.
 
 **Documents numérisés (OCR)**
 - Outils > Reconnaître le texte (OCR)… rend le texte d'une numérisation sélectionnable, copiable
@@ -149,6 +170,9 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - Ctrl+S remplace le fichier d'origine ; une copie de secours de l'original est faite avant la
   première modification enregistrée.
 - Enregistrer sous.
+- **Réduire la taille** (Fichier > Réduire la taille…) : les images trop fines pour la page sont
+  allégées, avec trois niveaux et un aperçu avant et après ; le texte et les tracés ne changent pas.
+  Goliath écrit une copie, l'original reste tel quel.
 - Les modifications forment un calque séparé, fusionné au moment de l'enregistrement avec
   pdf-lib. Au choix (Préférences) : annotations aplaties ou laissées modifiables ; dans ce
   second cas, Goliath les retrouve telles quelles à la réouverture.
@@ -532,12 +556,16 @@ Contenu du dossier :
 │   ├── features/
 │   │   ├── viewer/              rendu PDF.js, défilement virtualisé, zoom, recherche, liens, lecture, présentation
 │   │   ├── annotations/         outils d'annotation, formes, tampons, mesures, images, signatures, surimpression
-│   │   ├── grading/             correction de copies : barème, total, commentaires réutilisables
+│   │   ├── grading/             correction de copies : barème, total, commentaires réutilisables, mode classe
+│   │   ├── geometry/            instruments de géométrie : règle, équerre, rapporteur, compas
+│   │   ├── revision/            fiche de révision, « Se tester »
 │   │   ├── math/                éditeur d'équations, conversion en tracés
 │   │   ├── easyread/            lecture facile, règle de lecture
 │   │   ├── photos/              photos vers PDF : recherche de la feuille, redressement (Web Worker)
 │   │   ├── comments/            panneau Commentaires : liste, filtres, réponses, statuts
 │   │   ├── pages/               miniatures, pièces jointes, calques, opérations sur les pages, fusion, découpage
+│   │   ├── decor/               numéros de page, en-tête, pied de page, filigrane
+│   │   ├── compress/            réduction de la taille : images, aperçu
 │   │   ├── forms/               formulaires AcroForm : remplissage, création et modification des champs
 │   │   ├── ocr/                 reconnaissance de texte (Tesseract, dans un Web Worker)
 │   │   ├── redact/              caviardage : zones, recherche, bilan
@@ -586,6 +614,15 @@ temporaire, puis remplacement.
   complexe (encadrés, colonnes imbriquées, grands tableaux) peut être mal ordonnée. Les images, les
   équations et les réponses saisies dans un formulaire n'y figurent pas. Le suivi mot à mot dépend
   de la voix installée.
+- **Corriger une classe** : il faut un PDF par élève ; si toutes les copies sont dans un seul
+  fichier, on le découpe d'abord. Les copies protégées par mot de passe s'ouvrent une par une.
+- **Fiche de révision** : sur une page numérisée, il faut d'abord reconnaître le texte ; sinon, le
+  passage surligné est repris sous forme d'image.
+- **Numéros, en-tête et filigrane** : Goliath ne retire que les siens, pas ceux qu'un autre logiciel a
+  écrits dans les pages.
+- **Réduction de la taille** : elle n'agit que sur les images ; un document fait seulement de texte
+  ne s'allège presque pas.
+- **Instruments de géométrie** : ils ne s'affichent pas pendant une présentation en plein écran (F5).
 - **Photos vers PDF** : une feuille dont un bord sort de la photo, ou posée sur un fond de la même
   couleur, n'est pas trouvée ; ses coins se placent alors à la main. Les photos HEIC des iPhone ne
   peuvent pas être lues sous Windows : il faut les convertir en JPEG.
@@ -627,4 +664,5 @@ Goliath repose notamment sur ces logiciels libres :
 | [MathLive](https://mathlive.io) | saisie des équations | MIT |
 | [MathJax](https://www.mathjax.org) | dessin des équations | Apache 2.0 |
 | [Lexend](https://www.lexend.com) et [OpenDyslexic](https://opendyslexic.org) | polices de la lecture facile | SIL OFL 1.1 |
+| [Liberation Sans](https://github.com/liberationfonts/liberation-fonts), fournie avec PDF.js | texte des fiches de révision | SIL OFL 1.1 |
 | [noble-ciphers](https://github.com/paulmillr/noble-ciphers) et [noble-hashes](https://github.com/paulmillr/noble-hashes) | chiffrement | MIT |

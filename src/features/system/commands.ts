@@ -13,10 +13,14 @@ import { closeCompare, useCompare } from "../compare/session";
 import { moveRuler } from "../easyread/ruler";
 import { DEFAULT_EASY_READ, nextSize } from "../easyread/style";
 import { isFormTool } from "../forms/fields";
+import { toggleInstrument } from "../geometry/store";
+import { openClass, stepCopy } from "../grading/classActions";
+import type { InstrumentKind } from "../geometry/instruments";
 import { openMath } from "../math/actions";
 import { openOcr } from "../ocr/open";
 import { deletePages, duplicatePages, insertBlankPage, rotatePages } from "../pages/pageOps";
 import { openPhotos } from "../photos/open";
+import { toggleQuiz } from "../revision/quiz";
 import { nextZoom } from "../viewer/layout";
 import { stepSearch } from "../viewer/search";
 import { goToPage, navigateHistory, requestFocus, setAutoScroll, stepPages } from "../viewer/viewerEvents";
@@ -94,6 +98,11 @@ function ready(): Tab | undefined {
 function editable(): Tab | undefined {
   const tab = ready();
   return tab && ensure(tab, "modify") ? tab : undefined;
+}
+
+function geometry(kind: InstrumentKind) {
+  const tab = editable();
+  if (tab) toggleInstrument(tab.id, kind);
 }
 
 /** Pages visées par une commande : la sélection des miniatures, sinon la page courante. */
@@ -206,6 +215,9 @@ export async function togglePresentation(force?: boolean) {
 const handlers: Record<string, () => void | Promise<void>> = {
   new_document: () => useApp.getState().openDialog({ type: "newDocument" }),
   photos: () => openPhotos(),
+  open_class: () => openClass(),
+  class_next: () => stepCopy(1),
+  class_prev: () => stepCopy(-1),
   new_window: () => backend.newWindow(),
   open: () => openWithDialog(),
   save: () => {
@@ -404,6 +416,24 @@ const handlers: Record<string, () => void | Promise<void>> = {
     if (tab && ensure(tab, "copy")) void saveAsText(tab.id);
   },
   ocr: () => openOcr(),
+  decor: () => {
+    if (editable()) useApp.getState().openDialog({ type: "decor" });
+  },
+  revision: () => {
+    const tab = ready();
+    if (tab && ensure(tab, "copy")) useApp.getState().openDialog({ type: "revision" });
+  },
+  quiz: () => {
+    const tab = ready();
+    if (tab) void toggleQuiz(tab.id);
+  },
+  geo_ruler: () => geometry("ruler"),
+  geo_square: () => geometry("square"),
+  geo_protractor: () => geometry("protractor"),
+  geo_compass: () => geometry("compass"),
+  compress: () => {
+    if (editable()) useApp.getState().openDialog({ type: "compress" });
+  },
   protect: () => {
     const tab = ready();
     if (!tab) return;
