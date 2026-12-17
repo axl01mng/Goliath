@@ -152,6 +152,16 @@ pub async fn list_pdfs<R: Runtime>(app: AppHandle<R>, dir: String) -> CmdResult<
     Ok(files)
 }
 
+/// Crée un dossier dans un dossier choisi par l'utilisateur (copies d'un paquet), et y donne accès.
+#[tauri::command]
+pub async fn create_folder<R: Runtime>(app: AppHandle<R>, parent: String, name: String) -> CmdResult<String> {
+    let parent = PathBuf::from(parent);
+    ensure_allowed(&app, &parent.join("x.pdf"))?;
+    let path = core_io::create_folder(&parent, &name)?;
+    allow_dir(&app, &path);
+    Ok(to_string(&path))
+}
+
 #[tauri::command]
 pub async fn pick_image_dialog<R: Runtime>(
     app: AppHandle<R>,

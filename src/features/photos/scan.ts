@@ -389,7 +389,7 @@ export function pageShape(quad: Quad, width: number, height: number, maxPixels =
 }
 
 /** Projection du carré unité vers le quadrilatère (Heckbert). */
-function projection(q: Quad, width: number, height: number) {
+export function projection(q: Quad, width: number, height: number) {
   const [p0, p1, p2, p3] = q.map((p) => ({ x: p.x * width, y: p.y * height }));
   const sx = p0.x - p1.x + p2.x - p3.x;
   const sy = p0.y - p1.y + p2.y - p3.y;

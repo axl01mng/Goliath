@@ -315,11 +315,11 @@ export async function openBytes(bytes: Uint8Array, title: string, filePath: stri
 }
 
 /**
- * Ajoute un PDF que Goliath vient de produire (photos…) : à la fin du document `into`, ou dans un
- * nouvel onglet, pas encore enregistré (`folder` : dossier à proposer). Renvoie l'onglet et le nombre
+ * Ajoute un PDF que Goliath vient de produire (photos…) : dans le document `into`, ou dans un
+ * nouvel onglet, pas encore enregistré (`folder` : dossier à proposer ; `at` : place dans `into`). Renvoie l'onglet et le nombre
  * de pages.
  */
-export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: string | null, folder: string | null = null): Promise<{ tabId: string; pages: number }> {
+export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: string | null, { folder = null, at }: { folder?: string | null; at?: number } = {}): Promise<{ tabId: string; pages: number }> {
   const loaded = await loadSource(bytes);
   const app = useApp.getState();
   const target = into ? getTab(into) : undefined;
@@ -336,7 +336,7 @@ export async function addGeneratedPdf(bytes: Uint8Array, title: string, into: st
   if (tab) {
     res.baseKey = key;
     app.addTab({ ...tab, status: "ready", model: { pages, annotations: [], formValues: {} }, savedModel: null });
-  } else app.edit(tabId, (m) => insertPages(m, pages));
+  } else app.edit(tabId, (m) => insertPages(m, pages, at));
   return { tabId, pages: pages.length };
 }
 

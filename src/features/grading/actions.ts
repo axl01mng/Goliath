@@ -55,17 +55,15 @@ export function fitRemark(text: string, style: Pick<TextAnnotation, "font" | "si
   return { w, h: lines.length * style.size * LINE_HEIGHT + 2 * TEXT_PADDING };
 }
 
-/** Pose une note, centrée sur `at` (espace de base de la page). */
-export function placeGrade(tabId: string, page: PageModel, at: Point, target: string, select = true) {
-  const grading = getTab(tabId)?.model.grading;
-  const lang = usePrefs.getState().language;
-  const label = grading && gradeLabel(grading, target, lang);
-  if (!grading || !label) return;
+/** Note à poser, centrée sur `at` (espace de base de la page) ; null si la question n'existe pas. */
+export function gradeStamp(grading: Grading, page: PageModel, at: Point, target: string, lang: "fr" | "en"): StampAnnotation | null {
+  const label = gradeLabel(grading, target, lang);
+  if (!label) return null;
   const size = defaultStampSize(widestGradeLabel(grading, target, lang));
   const scale = target === GRADE_TOTAL ? 1.15 : 0.62;
   const [w, h] = [size.w * scale, size.h * scale];
   const rotation = uprightRotation(page);
-  const stamp: StampAnnotation = {
+  return {
     ...newAnnotationBase(page.id),
     type: "stamp",
     rect: keepInPage({ x: at.x - w / 2, y: at.y - h / 2, w, h }, rotation, page),
@@ -76,7 +74,13 @@ export function placeGrade(tabId: string, page: PageModel, at: Point, target: st
     color: GRADE_COLOR,
     opacity: 1,
   };
-  addAnnotation(tabId, stamp, select);
+}
+
+/** Pose une note, centrée sur `at` (espace de base de la page). */
+export function placeGrade(tabId: string, page: PageModel, at: Point, target: string, select = true) {
+  const grading = getTab(tabId)?.model.grading;
+  const stamp = grading && gradeStamp(grading, page, at, target, usePrefs.getState().language);
+  if (stamp) addAnnotation(tabId, stamp, select);
 }
 
 /** Pose sur la page ce qui est armé. Un commentaire reste armé, une note se pose une fois. */

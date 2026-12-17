@@ -165,6 +165,12 @@ export const backend = {
     return call("list_pdfs", { dir });
   },
 
+  /** Crée un dossier dans un dossier choisi, sous un nom libre. Renvoie son chemin. */
+  async createFolder(parent: string, name: string): Promise<string> {
+    if (!isTauri()) return `${parent}/${name}`;
+    return call("create_folder", { parent, name });
+  },
+
   async pickImageDialog(title?: string): Promise<string | null> {
     if (!isTauri()) {
       const [path] = await registerBrowserFiles(await pickBrowserFiles("image/*", false));
@@ -281,6 +287,13 @@ export const backend = {
   async openSessionWindow(session: string): Promise<void> {
     if (isTauri()) await call("open_session_window", { session });
   },
+  /** Passe la fenêtre en plein écran, sans barre de menus, ou l'en sort. Faux dans un navigateur. */
+  async setPresenting(on: boolean): Promise<boolean> {
+    if (!isTauri()) return false;
+    await call("set_presenting", { on });
+    return true;
+  },
+
   async printWindow(): Promise<void> {
     if (isTauri()) await call("print_window");
     else window.print();

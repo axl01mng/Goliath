@@ -379,6 +379,124 @@ select,
   outline-offset: 4px;
 }
 
+/* Compléter un exercice : endroits où répondre */
+.fill-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.fill-blank {
+  position: absolute;
+  border-radius: 3px;
+  background: rgb(59 130 246 / 0.13);
+  cursor: text;
+  pointer-events: auto;
+}
+
+.fill-blank.check {
+  cursor: pointer;
+  box-shadow: 0 0 0 2px rgb(59 130 246 / 0.3);
+}
+
+.fill-blank:hover {
+  background: rgb(59 130 246 / 0.26);
+}
+
+.fill-blank.done {
+  background: transparent;
+  box-shadow: none;
+}
+
+.fill-blank.done:hover {
+  background: rgb(59 130 246 / 0.12);
+}
+
+.fill-blank.busy {
+  pointer-events: none;
+}
+
+.fill-blank:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.fill-none {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: rgb(17 24 39 / 0.8);
+  padding: 5px 12px;
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Présentation */
+.presentation[data-mode="laser"] {
+  cursor: none;
+}
+
+.presenter-bar {
+  opacity: 0.28;
+  transition: opacity 150ms;
+  cursor: default;
+}
+
+.presenter-bar:is(:hover, :focus-within, [data-busy]) {
+  opacity: 1;
+}
+
+/* Pendant qu'on trace, la barre laisse voir la page. */
+.presentation:active .presenter-bar:not(:hover) {
+  opacity: 0.15;
+  pointer-events: none;
+}
+
+.presenter-bar:not([data-side]) {
+  bottom: 0.75rem;
+  left: 50%;
+  max-width: calc(100vw - 1.5rem);
+  flex-direction: column;
+  transform: translateX(-50%);
+}
+
+.presenter-bar[data-side] {
+  top: 50%;
+  left: 0.5rem;
+  max-height: calc(100vh - 1rem);
+  flex-direction: row-reverse;
+  transform: translateY(-50%);
+}
+
+.presenter-bar[data-side] .presenter-group {
+  flex-direction: column;
+}
+
+.presenter-tool {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.presenter-bar[data-side] .presenter-tool {
+  height: min(2.75rem, 5.4vh);
+}
+
+.presenter-gap {
+  width: 1px;
+  height: 1.5rem;
+  margin: 0 0.25rem;
+}
+
+.presenter-bar[data-side] .presenter-gap {
+  width: 1.5rem;
+  height: 1px;
+  margin: 0.2rem 0;
+}
+
 /* Instruments de géométrie */
 .geometry-layer {
   position: absolute;
@@ -826,6 +944,14 @@ select,
   #print-root img:last-child {
     break-after: auto;
     page-break-after: auto;
+  }
+  /* Feuille couchée : l'imprimante tourne le papier d'elle-même. */
+  @page couchee {
+    size: landscape;
+    margin: 0;
+  }
+  #print-root img.landscape {
+    page: couchee;
   }
   #print-root img.actual-size {
     margin: 0 auto;

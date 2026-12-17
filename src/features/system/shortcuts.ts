@@ -11,6 +11,7 @@ import { useCompare } from "../compare/session";
 import { cancelGesture } from "../geometry/gestures";
 import { closeInstruments } from "../geometry/store";
 import { stopQuiz, useQuiz } from "../revision/quiz";
+import { setPresenterMode, usePresenter } from "../viewer/presenter";
 import { isTextInput, runCommand } from "./commands";
 
 export type ShortcutGroup = "files" | "edit" | "view" | "tools" | "pages" | "window";
@@ -217,7 +218,7 @@ export function handleKeyDown(e: KeyboardEvent) {
     if ((shortcut.id === "ruler_up" || shortcut.id === "ruler_down") && !usePrefs.getState().readingRuler) continue;
     if (ARROW_PAGING.has(shortcut.id) && e.key.startsWith("Arrow") && !arrowPagingAllowed()) continue;
     // En présentation, seules la sortie et la navigation (gérée par la présentation) comptent.
-    if (app.presentation && shortcut.id !== "escape" && shortcut.id !== "presentation") break;
+    if (app.presentation && !["escape", "presentation", "undo", "redo"].includes(shortcut.id)) break;
     if (dialogOpen && !["shortcuts"].includes(shortcut.id)) break;
     e.preventDefault();
     if (shortcut.id === "escape") {
@@ -251,7 +252,9 @@ function onEscape() {
   if (cancelGesture()) return;
   const app = useApp.getState();
   if (app.presentation) {
-    runCommand("presentation", "ui");
+    // Échap repose d'abord l'outil, puis quitte la présentation.
+    if (usePresenter.getState().mode !== "none") setPresenterMode("none");
+    else runCommand("presentation", "ui");
     return;
   }
   if (app.readMode) {

@@ -1,5 +1,5 @@
 /** En tête du panneau de correction : la classe ouverte, l'élève, et le passage à la copie suivante. */
-import { ChevronLeft, ChevronRight, TableProperties, TriangleAlert, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Scissors, TableProperties, TriangleAlert, Users } from "lucide-react";
 import { useT } from "../../i18n";
 import { usePrefs } from "../../state/prefs";
 import { useApp } from "../../state/store";
@@ -20,10 +20,18 @@ export function ClassBar({ tab }: { tab: Tab }) {
 
   if (!folder || !copy) {
     return (
-      <Button className="mb-4 w-full" onClick={() => runCommand("open_class")} title={t("class.menuHint")}>
-        <Users size={15} className="shrink-0" aria-hidden="true" />
-        <span className="truncate">{folder ? t("class.back", { name: title }) : t("class.menu")}</span>
-      </Button>
+      <div className="mb-4 space-y-1.5">
+        <Button className="w-full" onClick={() => runCommand("open_class")} title={t("class.menuHint")}>
+          <Users size={15} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">{folder ? t("class.back", { name: title }) : t("class.menu")}</span>
+        </Button>
+        {!folder && tab.model.pages.length > 1 && (
+          <Button variant="ghost" className="w-full" onClick={() => runCommand("split_stack")} title={t("stack.menuHint")}>
+            <Scissors size={15} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{t("stack.menu")}</span>
+          </Button>
+        )}
+      </div>
     );
   }
 

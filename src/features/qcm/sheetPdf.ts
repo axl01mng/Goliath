@@ -1,0 +1,72 @@
+/** Feuille de réponses à imprimer, d'après le plan de `sheet.ts`. */
+import { PDFDocument, PDFOperator, PDFOperatorNames, beginText, endText, rgb, setFillingRgbColor, setFontAndSize, setTextMatrix, type PDFPage } from "pdf-lib";
+import type { FontFiles } from "../export/fontFiles";
+import { UnicodeFont } from "../export/unicodeFont";
+import { BOX, boxAt, codeCell, CODE, CORNERS, encodeSpec, letterOf, MARK, NAME_AREA, NUMBER, PAGE, type SheetSpec } from "./sheet";
+
+export interface SheetTexts {
+  title: string;
+  name: string;
+  group: string;
+  how: string;
+}
+
+const MM = 72 / 25.4;
+const BLACK = rgb(0, 0, 0);
+
+export async function mcqSheet(spec: SheetSpec, texts: SheetTexts, fonts: FontFiles): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const regular = new UnicodeFont(doc, fonts.regular, "LiberationSans");
+  const bold = new UnicodeFont(doc, fonts.bold, "LiberationSans-Bold");
+  const page = doc.addPage([PAGE.w * MM, PAGE.h * MM]);
+  const Y = (mm: number) => (PAGE.h - mm) * MM;
+  const square = (p: PDFPage, cx: number, cy: number, size: number) => p.drawRectangle({ x: (cx - size / 2) * MM, y: Y(cy + size / 2), width: size * MM, height: size * MM, color: BLACK });
+  const write = (font: UnicodeFont, size: number, gray: number, x: number, y: number, text: string, align: "left" | "center" | "right" = "left") => {
+    const width = font.width(text, size) / MM;
+    const left = align === "center" ? x - width / 2 : align === "right" ? x - width : x;
+    page.node.setFontDictionary(font.key, font.ref);
+    page.pushOperators(beginText(), setFillingRgbColor(gray, gray, gray), setFontAndSize(font.key, size), setTextMatrix(1, 0, 0, 1, left * MM, Y(y)), PDFOperator.of(PDFOperatorNames.ShowText, [font.encode(text)]), endText());
+  };
+  const rule = (x1: number, x2: number, y: number) => page.drawLine({ start: { x: x1 * MM, y: Y(y) }, end: { x: x2 * MM, y: Y(y) }, thickness: 0.6, color: rgb(0.45, 0.45, 0.45) });
+
+  for (const c of CORNERS) square(page, c.x, c.y, MARK);
+  encodeSpec(spec).forEach((on, i) => on && square(page, codeCell(i).x, codeCell(i).y, CODE.size));
+
+  const line = NAME_AREA.y + 15;
+  const after = (text: string, x: number) => x + regular.width(text, 11) / MM + 2;
+  write(regular, 11, 0, NAME_AREA.x, line, texts.name);
+  rule(after(texts.name, NAME_AREA.x), 138, line + 1);
+  write(regular, 11, 0, 143, line, texts.group);
+  rule(after(texts.group, 143), NAME_AREA.x + NAME_AREA.w, line + 1);
+
+  // Un titre trop long diminue, puis est coupé.
+  let size = 15;
+  while (size > 10 && bold.width(texts.title, size) / MM > 130) size -= 0.5;
+  let title = texts.title;
+  while (title.length > 4 && bold.width(`${title}…`, size) / MM > 130) title = title.slice(0, -1);
+  write(bold, size, 0, 20, 56, title === texts.title ? title : `${title}…`);
+  write(regular, 9, 0.3, 20, 63, texts.how);
+
+  for (let q = 0; q < spec.questions; q++) {
+    const first = boxAt(spec, q, 0);
+    write(bold, 10.5, 0, first.x - 2.6, first.y + BOX - 1.3, String(q + 1), "right");
+    for (let c = 0; c < spec.choices; c++) {
+      const { x, y } = boxAt(spec, q, c);
+      // La lettre est pâle : elle aide l'élève sans compter comme de l'encre.
+      write(regular, 8, 0.72, x + BOX / 2, y + BOX - 1.55, letterOf(c), "center");
+      page.drawRectangle({ x: x * MM, y: Y(y + BOX), width: BOX * MM, height: BOX * MM, borderWidth: 0.8, borderColor: rgb(0.15, 0.15, 0.15) });
+    }
+  }
+  regular.finish();
+  bold.finish();
+  doc.setTitle(texts.title);
+  doc.setCreator("Goliath");
+  doc.setProducer("Goliath");
+  return doc.save();
+}
+
+/** Place du numéro d'une question, pour y poser la correction. */
+export const numberAt = (spec: Pick<SheetSpec, "questions" | "choices">, q: number) => {
+  const { x, y } = boxAt(spec, q, 0);
+  return { x: x - NUMBER, y: y + BOX / 2 };
+};

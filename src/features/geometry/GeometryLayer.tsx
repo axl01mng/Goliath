@@ -152,7 +152,7 @@ function Piece({ i, order, scale, sheet, root, live }: PieceProps) {
 
   const close = () => {
     closeInstrument(i.tabId, i.kind);
-    document.querySelector<HTMLElement>(".viewer")?.focus({ preventScroll: true });
+    (document.querySelector<HTMLElement>(".presentation") ?? document.querySelector<HTMLElement>(".viewer"))?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

@@ -4,6 +4,7 @@
  */
 import type { DocModel } from "../../state/types";
 import { A4, blankPage } from "./pageOps";
+import type { Ruling } from "./paper";
 
 export type PaperFormat = "a4" | "a5" | "a3" | "letter" | "legal";
 export type Orientation = "portrait" | "landscape";
@@ -12,6 +13,7 @@ export interface NewDocumentOptions {
   format: PaperFormat;
   orientation: Orientation;
   pages: number;
+  ruling: Ruling;
 }
 
 /** Dimensions en points (1 pt = 1/72 po), en portrait. */
@@ -28,7 +30,7 @@ export const PAPER_FORMATS: PaperFormat[] = ["a4", "a5", "a3", "letter", "legal"
 /** Nombre maximal de pages d'un nouveau document. */
 export const MAX_NEW_PAGES = 500;
 
-export const DEFAULT_NEW_DOCUMENT: NewDocumentOptions = { format: "a4", orientation: "portrait", pages: 1 };
+export const DEFAULT_NEW_DOCUMENT: NewDocumentOptions = { format: "a4", orientation: "portrait", pages: 1, ruling: "blank" };
 
 /** Taille d'une page, orientation comprise, en points. */
 export function paperSize(format: PaperFormat, orientation: Orientation): { w: number; h: number } {
@@ -45,7 +47,7 @@ export function clampPageCount(n: number): number {
 }
 
 /** Modèle d'un document vierge. */
-export function blankModel(options: NewDocumentOptions): DocModel {
+export function blankModel(options: Omit<NewDocumentOptions, "ruling">): DocModel {
   const { w, h } = paperSize(options.format, options.orientation);
   const pages = Array.from({ length: clampPageCount(options.pages) }, () => blankPage(w, h));
   return { pages, annotations: [], formValues: {} };

@@ -46,6 +46,9 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   du document dans un fichier `.txt`.
 - Couleurs de page (sépia, nuit), grille, mode lecture (Ctrl+H, ou Cmd+Ctrl+H sur macOS : seul
   le document reste affiché), défilement automatique, mode présentation plein écran (F5).
+- **Écrire pendant une présentation** : stylo, surligneur, gomme, pointeur lumineux, instruments de
+  géométrie et page blanche ajoutée à la volée. En quittant, on garde ce qui a été écrit, ou on
+  retire tout d'un clic.
 - Lecture à voix haute de la page ou du document, avec pause et arrêt.
 - **Lecture facile** (Affichage > Lecture facile) : le texte de la page est remis en paragraphes et
   affiché dans une police choisie (Lexend, OpenDyslexic ou une police simple), avec la taille,
@@ -61,6 +64,9 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   vierges au format A4, A5, A3, Lettre US ou Légal US, en portrait ou en paysage, de 1 à
   500 pages. On y ajoute ensuite du texte, des images, des formes ou une signature avec les outils
   d'édition, puis on l'enregistre ; le premier enregistrement demande où écrire le fichier.
+- **Papier d'école** : grands carreaux (Seyès), Seyès agrandi, petits carreaux, lignes, papier
+  millimétré, pointé ou portées de musique, dans un nouveau document ou à la suite de la page
+  affichée.
 - Un document neuf qui n'a pas été modifié se ferme sans confirmation.
 - **Photos vers PDF** (écran d'accueil, Fichier > Photos vers PDF… ou glisser-déposer d'images) :
   Goliath trouve la feuille sur chaque photo, la redresse et blanchit le papier. On corrige les
@@ -87,6 +93,13 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   quittée est enregistrée. Le tableau de la classe montre l'avancement, la moyenne, la médiane et
   les questions les moins réussies. Les notes s'enregistrent dans un fichier pour Excel, et les
   copies à rendre dans un autre dossier.
+- **Séparer un paquet de copies** (Fichier > Séparer un paquet de copies…) : toutes les copies ont été
+  numérisées dans un seul PDF. Goliath le découpe, par nombre de pages ou aux feuilles blanches,
+  montre le haut de chaque copie et propose les noms d'après la liste de la classe ; corriger un
+  absent recale la suite. Chaque élève a son fichier, et la correction de la classe s'ouvre.
+- **QCM corrigés automatiquement** (Outils > QCM) : Goliath crée une feuille de réponses à imprimer
+  (jusqu'à 60 questions). Une fois les feuilles numérisées ou photographiées, il lit les cases,
+  signale celles qui sont douteuses, compte les points et crée une copie corrigée par élève.
 - **Instruments de géométrie** (barre d'outils, ou Outils > Géométrie) : règle, équerre, rapporteur
   et compas à l'échelle de la feuille (1 cm à l'écran vaut 1 cm une fois la page imprimée en taille
   réelle). On les déplace et on les tourne à la souris, au doigt ou à deux doigts. Un trait commencé
@@ -121,11 +134,20 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - Fusion de plusieurs PDF, découpage, extraction de pages.
 - Annuler / rétablir : Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Maj+Z sur macOS).
 
+**Compléter un exercice**
+- L'outil « Compléter un exercice » (Outils > Remplir et signer) trouve les pointillés, les lignes, les
+  cases et les cellules vides d'une fiche, même numérisée. On clique et on écrit : le texte se pose
+  sur la ligne et rapetisse s'il le faut. Tab passe à la réponse suivante.
+
 **Réviser un cours**
 - **Fiche de révision** (Outils > Fiche de révision…) : Goliath rassemble les passages surlignés,
   par couleur (définitions, dates, formules…) ou dans l'ordre du cours, avec la phrase autour des
   mots isolés et les schémas surlignés. La fiche est mise en page pour tenir sur une ou deux
   feuilles A4 quand c'est possible. Les surlignages faits dans un autre logiciel sont repris aussi.
+- **Cartes de révision** (Outils > Cartes de révision…, ou écran d'accueil) : les passages surlignés
+  deviennent des cartes question et réponse, que l'on corrige avant de les garder. Goliath les
+  représente au bon moment : une carte sue revient après 1, 3, 7, 14, 30 puis 60 jours, une carte
+  ratée revient tout de suite. Elles s'impriment aussi en recto verso, à découper.
 - **Se tester** : les mots surlignés sont cachés dans le document, et on les découvre un par un
   (Espace : suivant, Maj+Espace : revenir). Le document n'est pas modifié.
 
@@ -186,7 +208,9 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - Menu natif (Fichier, Édition, Affichage, Outils, Fenêtre, Aide, et le menu « Goliath » sur macOS).
 - Fichiers récents ; onglets, qu'on peut détacher dans une nouvelle fenêtre.
 - Impression : toutes les pages, la page actuelle ou une sélection (ex. 1-3, 5), avec ou sans les
-  annotations, ajustée à la feuille ou en taille réelle, puis boîte de dialogue du système.
+  annotations, ajustée à la feuille ou en taille réelle, puis boîte de dialogue du système. On peut
+  aussi mettre 2 ou 4 pages par feuille, imprimer un livret à plier, ou agrandir une page en affiche
+  sur 2, 4 ou 9 feuilles à coller.
 - Taille et position de la fenêtre restaurées ; thème clair ou sombre qui suit le système.
 - Interface en français ou en anglais ; navigation au clavier et attributs ARIA ; aide des
   raccourcis (F1).
@@ -536,7 +560,8 @@ Contenu du dossier :
 
 - `settings.json` : préférences (thème, langue, zoom par défaut, dossier d'enregistrement,
   aplatissement, auteur des annotations, lecture facile, mises à jour), barèmes et commentaires de
-  correction gardés ;
+  correction gardés, dernière liste d'élèves saisie, QCM et leurs corrigés ;
+- `cards.json` : cartes de révision et leur progression ;
 - `signatures.json` : signatures enregistrées ;
 - `recent.json` : fichiers récents ;
 - `autosave/` : sauvegardes automatiques des documents ouverts, supprimées après
@@ -557,6 +582,9 @@ Contenu du dossier :
 │   │   ├── viewer/              rendu PDF.js, défilement virtualisé, zoom, recherche, liens, lecture, présentation
 │   │   ├── annotations/         outils d'annotation, formes, tampons, mesures, images, signatures, surimpression
 │   │   ├── grading/             correction de copies : barème, total, commentaires réutilisables, mode classe
+│   │   ├── qcm/                 QCM : feuille de réponses, lecture des cases, correction
+│   │   ├── fill/                compléter un exercice : recherche des pointillés et des cases
+│   │   ├── cards/               cartes de révision, répétition espacée
 │   │   ├── geometry/            instruments de géométrie : règle, équerre, rapporteur, compas
 │   │   ├── revision/            fiche de révision, « Se tester »
 │   │   ├── math/                éditeur d'équations, conversion en tracés
@@ -614,15 +642,23 @@ temporaire, puis remplacement.
   complexe (encadrés, colonnes imbriquées, grands tableaux) peut être mal ordonnée. Les images, les
   équations et les réponses saisies dans un formulaire n'y figurent pas. Le suivi mot à mot dépend
   de la voix installée.
-- **Corriger une classe** : il faut un PDF par élève ; si toutes les copies sont dans un seul
-  fichier, on le découpe d'abord. Les copies protégées par mot de passe s'ouvrent une par une.
+- **Corriger une classe** : il faut un PDF par élève ; « Séparer un paquet de copies » les crée à partir
+  d'un seul fichier. Les copies protégées par mot de passe s'ouvrent une par une.
+- **Paquet de copies** : Goliath ne lit pas les noms écrits à la main. Il les propose dans l'ordre de la
+  liste, ou on les choisit en regardant le haut de chaque copie.
+- **QCM** : seules les feuilles créées par Goliath sont lues, entières, avec leurs quatre carrés noirs
+  visibles. Une coche très pâle ou une case corrigée au blanc peut être mal lue : ces cas sont
+  signalés, mais un coup d'œil reste utile avant de rendre les notes.
+- **Compléter un exercice** : un trait très penché, ou un pointillé collé au texte du dessus, peut ne pas
+  être trouvé ; un clic ailleurs sur la page pose alors un texte libre.
+- **Impression en livret et en affiche** : sur macOS, il faut parfois choisir soi-même l'orientation
+  paysage dans la fenêtre d'impression.
 - **Fiche de révision** : sur une page numérisée, il faut d'abord reconnaître le texte ; sinon, le
   passage surligné est repris sous forme d'image.
 - **Numéros, en-tête et filigrane** : Goliath ne retire que les siens, pas ceux qu'un autre logiciel a
   écrits dans les pages.
 - **Réduction de la taille** : elle n'agit que sur les images ; un document fait seulement de texte
   ne s'allège presque pas.
-- **Instruments de géométrie** : ils ne s'affichent pas pendant une présentation en plein écran (F5).
 - **Photos vers PDF** : une feuille dont un bord sort de la photo, ou posée sur un fond de la même
   couleur, n'est pas trouvée ; ses coins se placent alors à la main. Les photos HEIC des iPhone ne
   peuvent pas être lues sous Windows : il faut les convertir en JPEG.
@@ -664,5 +700,5 @@ Goliath repose notamment sur ces logiciels libres :
 | [MathLive](https://mathlive.io) | saisie des équations | MIT |
 | [MathJax](https://www.mathjax.org) | dessin des équations | Apache 2.0 |
 | [Lexend](https://www.lexend.com) et [OpenDyslexic](https://opendyslexic.org) | polices de la lecture facile | SIL OFL 1.1 |
-| [Liberation Sans](https://github.com/liberationfonts/liberation-fonts), fournie avec PDF.js | texte des fiches de révision | SIL OFL 1.1 |
+| [Liberation Sans](https://github.com/liberationfonts/liberation-fonts), fournie avec PDF.js | texte des fiches, des cartes et des QCM | SIL OFL 1.1 |
 | [noble-ciphers](https://github.com/paulmillr/noble-ciphers) et [noble-hashes](https://github.com/paulmillr/noble-hashes) | chiffrement | MIT |

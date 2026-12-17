@@ -35,6 +35,9 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "menu_fill_sign" => tr!("Remplir et signer", "Fill and Sign"),
         "menu_measure" => tr!("Mesure", "Measure"),
         "menu_geometry" => tr!("Géométrie", "Geometry"),
+        "menu_qcm" => tr!("QCM", "Quiz"),
+        "qcm_create" => tr!("Créer un QCM…", "Create a Quiz…"),
+        "qcm_grade" => tr!("Corriger des QCM…", "Grade Quizzes…"),
         "menu_form" => tr!("Formulaire", "Form"),
         "menu_redact" => tr!("Caviarder", "Redact"),
         "menu_help" => tr!("Aide", "Help"),
@@ -114,6 +117,7 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "tool_polyline" => tr!("Ligne brisée", "Polyline"),
         "tool_cloud" => tr!("Nuage", "Cloud"),
         "tool_stamp" => tr!("Tampon", "Stamp"),
+        "tool_fill_blank" => tr!("Compléter un exercice", "Fill In a Worksheet"),
         "tool_check" => tr!("Coche", "Check Mark"),
         "tool_cross" => tr!("Croix", "Cross"),
         "tool_dot" => tr!("Point", "Dot"),
@@ -143,10 +147,12 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "add_math" => tr!("Équation…", "Equation…"),
         "photos" => tr!("Photos vers PDF…", "Photos to PDF…"),
         "open_class" => tr!("Corriger une classe…", "Grade a Class…"),
+        "split_stack" => tr!("Séparer un paquet de copies…", "Split a Stack of Papers…"),
         "add_signature" => tr!("Signer…", "Sign…"),
         "merge" => tr!("Fusionner des PDF…", "Merge PDFs…"),
         "decor" => tr!("Numéros, en-tête et filigrane…", "Page Numbers, Header and Watermark…"),
         "revision" => tr!("Fiche de révision…", "Revision Sheet…"),
+        "cards" => tr!("Cartes de révision…", "Flashcards…"),
         "geo_ruler" => tr!("Règle", "Ruler"),
         "geo_square" => tr!("Équerre", "Set Square"),
         "geo_protractor" => tr!("Rapporteur", "Protractor"),
@@ -278,6 +284,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .item(&it("new_document")?)
             .item(&it("photos")?)
             .item(&it("open_class")?)
+            .item(&it("split_stack")?)
             .item(&it("new_window")?)
             .item(&it("open")?)
             .item(&recent_menu)
@@ -436,7 +443,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let fill_sign_menu = submenu(
         app,
         label(lang, "menu_fill_sign"),
-        &[&it("tool_check")?, &it("tool_cross")?, &it("tool_dot")?, &sep()?, &it("add_signature")?, &it("add_image")?],
+        &[&it("tool_fill_blank")?, &sep()?, &it("tool_check")?, &it("tool_cross")?, &it("tool_dot")?, &sep()?, &it("add_signature")?, &it("add_image")?],
     )?;
 
     let measure_menu = submenu(
@@ -450,6 +457,8 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         label(lang, "menu_geometry"),
         &[&it("geo_ruler")?, &it("geo_square")?, &it("geo_protractor")?, &it("geo_compass")?],
     )?;
+
+    let qcm_menu = submenu(app, label(lang, "menu_qcm"), &[&it("qcm_create")?, &it("qcm_grade")?])?;
 
     let form_menu = submenu(
         app,
@@ -494,12 +503,14 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &fill_sign_menu,
             &measure_menu,
             &geometry_menu,
+            &qcm_menu,
             &form_menu,
             &redact_menu,
             &sep()?,
             &it("ocr")?,
             &sep()?,
             &it("revision")?,
+            &it("cards")?,
             &it("quiz")?,
             &sep()?,
             &pages_menu,
@@ -563,7 +574,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 /// Identifiants des commandes du menu (hors fichiers récents et éléments prédéfinis).
 #[cfg(test)]
 const MENU_COMMANDS: &[&str] = &[
-    "about", "preferences", "quit", "new_document", "photos", "open_class", "new_window", "open", "save", "save_as", "save_text", "compress",
+    "about", "preferences", "quit", "new_document", "photos", "open_class", "split_stack", "qcm_create", "qcm_grade", "new_window", "open", "save", "save_as", "save_text", "compress",
     "protect", "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
     "delete_selection", "zoom_in", "zoom_out", "zoom_reset", "fit_width", "fit_page", "go_to_page",
     "toggle_sidebar", "toggle_properties", "toggle_comments", "toggle_grading", "presentation", "read_mode", "easy_read", "reading_ruler", "auto_scroll",
@@ -573,10 +584,10 @@ const MENU_COMMANDS: &[&str] = &[
     "tool_hand", "tool_zoom_area", "tool_snapshot", "tool_highlight", "tool_underline", "tool_strikeout",
     "tool_replace", "tool_caret", "tool_note", "tool_text", "tool_textbox", "tool_callout", "tool_edit_text",
     "tool_stamp", "tool_ink", "tool_eraser", "tool_rect", "tool_ellipse", "tool_line", "tool_arrow",
-    "tool_polygon", "tool_polyline", "tool_cloud", "tool_check", "tool_cross", "tool_dot",
+    "tool_polygon", "tool_polyline", "tool_cloud", "tool_fill_blank", "tool_check", "tool_cross", "tool_dot",
     "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "tool_form_edit", "tool_form_text",
     "tool_form_check", "tool_form_radio", "tool_form_combo", "tool_form_list", "tool_redact", "redact_search",
-    "redact_apply", "ocr", "decor", "revision", "quiz", "geo_ruler", "geo_square", "geo_protractor", "geo_compass", "compare", "add_image", "add_math", "add_signature",
+    "redact_apply", "ocr", "decor", "revision", "cards", "quiz", "geo_ruler", "geo_square", "geo_protractor", "geo_compass", "compare", "add_image", "add_math", "add_signature",
     "merge", "split", "extract", "insert_blank", "rotate_cw", "rotate_ccw", "duplicate_page", "delete_page",
     "next_tab", "prev_tab", "detach_tab", "shortcuts", "check_updates", "set_default", "recent_clear",
 ];

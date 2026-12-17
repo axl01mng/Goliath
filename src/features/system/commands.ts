@@ -56,6 +56,7 @@ export const TOOL_COMMANDS: Record<string, Tool> = {
   tool_callout: "callout",
   tool_edit_text: "editText",
   tool_stamp: "stamp",
+  tool_fill_blank: "fillBlank",
   tool_check: "check",
   tool_cross: "cross",
   tool_dot: "dot",
@@ -201,14 +202,16 @@ function cycleTab(direction: 1 | -1) {
 
 export async function togglePresentation(force?: boolean) {
   const on = force ?? !useApp.getState().presentation;
-  if (on && !ready()) return;
+  // Une boîte de dialogue ouverte resterait cachée derrière, et recevrait les touches.
+  if (on && (!ready() || useApp.getState().dialog)) return;
   useApp.setState({ presentation: on });
   try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().setFullscreen(on);
-  } catch {
+    if (await backend.setPresenting(on)) return;
     if (on) await document.documentElement.requestFullscreen?.().catch(() => undefined);
     else if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+  } catch (err) {
+    // La présentation reste utilisable dans la fenêtre.
+    console.warn("Plein écran indisponible", err);
   }
 }
 
@@ -216,6 +219,17 @@ const handlers: Record<string, () => void | Promise<void>> = {
   new_document: () => useApp.getState().openDialog({ type: "newDocument" }),
   photos: () => openPhotos(),
   open_class: () => openClass(),
+  qcm_create: () => useApp.getState().openDialog({ type: "qcm" }),
+  qcm_grade: async () => {
+    if (!ready()) await openWithDialog();
+    const tab = ready();
+    if (tab && ensure(tab, "copy")) useApp.getState().openDialog({ type: "qcmGrade" });
+  },
+  split_stack: async () => {
+    if (!ready()) await openWithDialog();
+    const tab = ready();
+    if (tab && ensure(tab, "copy")) useApp.getState().openDialog({ type: "stack" });
+  },
   class_next: () => stepCopy(1),
   class_prev: () => stepCopy(-1),
   new_window: () => backend.newWindow(),
@@ -419,6 +433,7 @@ const handlers: Record<string, () => void | Promise<void>> = {
   decor: () => {
     if (editable()) useApp.getState().openDialog({ type: "decor" });
   },
+  cards: () => useApp.getState().openDialog({ type: "cards" }),
   revision: () => {
     const tab = ready();
     if (tab && ensure(tab, "copy")) useApp.getState().openDialog({ type: "revision" });

@@ -36,6 +36,21 @@ pub fn print_window<R: Runtime>(window: WebviewWindow<R>) -> CmdResult<()> {
     window.print().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))
 }
 
+/// Présentation en plein écran : la barre de menus de Windows resterait affichée en haut.
+#[tauri::command]
+pub async fn set_presenting<R: Runtime>(window: WebviewWindow<R>, on: bool) -> CmdResult<()> {
+    #[cfg(not(target_os = "macos"))]
+    if on {
+        let _ = window.hide_menu();
+    }
+    let result = window.set_fullscreen(on);
+    #[cfg(not(target_os = "macos"))]
+    if !on {
+        let _ = window.show_menu();
+    }
+    result.map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))
+}
+
 #[tauri::command]
 pub fn request_quit<R: Runtime>(app: AppHandle<R>) {
     start_quit(&app);

@@ -64,6 +64,7 @@ const TOOL_FIELDS: Partial<Record<Tool, Field[]>> = {
   check: ["color", "size"],
   cross: ["color", "size"],
   dot: ["color", "size"],
+  fillBlank: TEXT_FIELDS,
   caret: ["color"],
   replace: ["color"],
   eraser: [],

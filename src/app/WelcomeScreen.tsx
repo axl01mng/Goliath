@@ -1,4 +1,4 @@
-import { Camera, Combine, FilePlus, FileText, FolderOpen, Keyboard, Users, X } from "lucide-react";
+import { Camera, Combine, FilePlus, FileText, FolderOpen, Keyboard, Layers, Users, X } from "lucide-react";
 import { useT, formatDate } from "../i18n";
 import { usePrefs } from "../state/prefs";
 import { Button, Logo } from "../components/ui";
@@ -40,6 +40,10 @@ export function WelcomeScreen() {
           <Button className="h-10 px-4" onClick={() => runCommand("open_class")} title={t("class.menuHint")}>
             <Users size={16} aria-hidden="true" />
             {t("welcome.class")}
+          </Button>
+          <Button className="h-10 px-4" onClick={() => runCommand("cards")}>
+            <Layers size={16} aria-hidden="true" />
+            {t("cards.heading")}
           </Button>
         </div>
         <p className="mt-3 text-[12.5px] text-[var(--text-muted)]">{t("welcome.drop")}</p>

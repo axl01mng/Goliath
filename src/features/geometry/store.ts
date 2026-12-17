@@ -1,6 +1,6 @@
 /** Instruments sortis (au plus un de chaque par document). Ils ne font pas partie du document. */
 import { create } from "zustand";
-import { CSS_UNITS, displayToBase, rotatedSize } from "../../lib/geometry";
+import { displayToBase, rotatedSize } from "../../lib/geometry";
 import { usePrefs } from "../../state/prefs";
 import { getTab, useApp } from "../../state/store";
 import type { PageModel, Point, Tab, Tool } from "../../state/types";
@@ -77,15 +77,19 @@ export function guideFor(tabId: string, pageId: string, p: Point, tool: Tool, to
   return guideAt(list, p, tolerance, { straightOnly: tool !== "ink", anchors: anchorPoints(getTab(tabId)?.model.annotations ?? [], pageId) });
 }
 
+/** Ce que voit le lecteur : la présentation en plein écran, sinon le document. */
+const stage = () => document.querySelector(".presentation") ?? document.querySelector(".viewer");
+
 /** Partie visible de la page la plus présente à l'écran, en points affichés. */
 function visiblePart(tab: Tab): { page: PageModel; x: number; y: number; w: number; h: number } | null {
-  const scale = tab.view.zoom * CSS_UNITS;
-  const view = document.querySelector(".viewer")?.getBoundingClientRect();
+  const root = stage();
+  const view = root?.getBoundingClientRect();
   let best: ReturnType<typeof visiblePart> = null;
-  for (const el of document.querySelectorAll<HTMLElement>(".viewer .page[data-page-index]")) {
+  for (const el of root?.querySelectorAll<HTMLElement>(".page[data-page-index]") ?? []) {
     const page = tab.model.pages[Number(el.dataset.pageIndex)];
     if (!view || !page) continue;
     const r = el.getBoundingClientRect();
+    const scale = r.width / rotatedSize(page.width, page.height, page.rotation).w;
     const [left, top] = [Math.max(r.left, view.left), Math.max(r.top, view.top)];
     const w = (Math.min(r.right, view.right) - left) / scale;
     const h = (Math.min(r.bottom, view.bottom) - top) / scale;
@@ -118,8 +122,8 @@ function place(tab: Tab, kind: InstrumentKind): Instrument | null {
 
 /** L'instrument est-il sous les yeux du lecteur ? */
 function onScreen(kind: InstrumentKind): boolean {
-  const view = document.querySelector(".viewer")?.getBoundingClientRect();
-  const r = document.querySelector(`[data-instrument="${kind}"] [data-part="body"]`)?.getBoundingClientRect();
+  const view = stage()?.getBoundingClientRect();
+  const r = stage()?.querySelector(`[data-instrument="${kind}"] [data-part="body"]`)?.getBoundingClientRect();
   return !!view && !!r && r.right > view.left + 10 && r.left < view.right - 10 && r.bottom > view.top + 10 && r.top < view.bottom - 10;
 }
 
@@ -137,5 +141,5 @@ export function toggleInstrument(tabId: string, kind: InstrumentKind) {
   useGeometry.setState(({ list }) => ({ list: [...list.filter((i) => !same(i, tabId, kind) && getTab(i.tabId)), next] }));
   app.updateTab(tabId, { selection: [] });
   if (!GUIDED_TOOLS.includes(app.tool)) app.setTool("ink");
-  requestAnimationFrame(() => document.querySelector<SVGElement>(`[data-instrument="${kind}"]`)?.focus({ preventScroll: true }));
+  requestAnimationFrame(() => stage()?.querySelector<SVGElement>(`[data-instrument="${kind}"]`)?.focus({ preventScroll: true }));
 }

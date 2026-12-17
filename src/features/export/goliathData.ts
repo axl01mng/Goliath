@@ -101,6 +101,12 @@ function normalizeStored(raw: object): StoredAnnotation | null {
   if (type === "redact" && (!Array.isArray(a.rects) || !a.rects.length || typeof a.color !== "string")) return null;
   if (type === "caret" && !isPoint(a.at)) return null;
   if (type === "text" && a.callout != null && !isPoint(a.callout)) a.callout = null;
+  if (type === "mark" && a.rotation !== undefined && ![0, 90, 180, 270].includes(a.rotation as number)) a.rotation = undefined;
+  if (a.leading !== undefined && !(typeof a.leading === "number" && a.leading > 0 && a.leading < 500)) a.leading = undefined;
+  if (a.blank !== undefined) {
+    const b = a.blank as Record<string, unknown> | null;
+    if (!b || ![b.lines, b.size, b.drop, b.room ?? 0].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) a.blank = undefined;
+  }
   if (a.replies !== undefined) {
     a.replies = Array.isArray(a.replies)
       ? a.replies

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { commit, redo as historyRedo, undo as historyUndo, type HistoryState } from "./history";
+import type { Passage } from "../features/revision/collect";
 import { sanitizeScale } from "../features/annotations/measure";
 import { isFormTool } from "../features/forms/fields";
 import { allows } from "../features/security/security";
@@ -39,6 +40,7 @@ const TOOL_DEFAULTS: Partial<Record<Tool, Partial<ToolStyle>>> = {
   check: { color: "#111827", size: 12 },
   cross: { color: "#111827", size: 12 },
   dot: { color: "#111827", size: 8 },
+  fillBlank: { color: "#1d4ed8", size: 13 },
   caret: { color: "#2563eb" },
   replace: { color: "#dc2626" },
   eraser: { width: 6 },
@@ -93,8 +95,12 @@ export type DialogState =
   | { type: "photos"; paths?: string[] }
   | { type: "math"; tabId: string; annotationId?: string }
   | { type: "class" }
+  | { type: "stack" }
+  | { type: "qcm" }
+  | { type: "qcmGrade" }
   | { type: "compress" }
   | { type: "revision" }
+  | { type: "cards"; passages?: Passage[] }
   | { type: "decor" }
   | { type: "protect" }
   | { type: "unlock"; tabId: string };

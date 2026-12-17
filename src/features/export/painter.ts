@@ -452,7 +452,9 @@ async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink,
     ? text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")
     : wrapText(text, inner, (s) => font.width(s, a.size));
   ops.push(beginText(), setFillingRgbColor(...rgb(a.color)));
-  const lineHeight = a.size * LINE_HEIGHT;
+  const lineHeight = a.leading ?? a.size * LINE_HEIGHT;
+  // Comme en CSS : le texte est centré dans la hauteur de sa ligne.
+  const baseline = BASELINE_OFFSET[a.font] * a.size + (lineHeight - a.size * LINE_HEIGHT) / 2;
   lines.forEach((line, i) => {
     if (!line) return;
     const width = font.width(line, a.size);
@@ -464,7 +466,7 @@ async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink,
           : (options.anchor?.x ?? TEXT_PADDING);
     const y = options.anchor
       ? options.anchor.y - i * lineHeight
-      : a.rect.h - TEXT_PADDING - i * lineHeight - BASELINE_OFFSET[a.font] * a.size;
+      : a.rect.h - TEXT_PADDING - i * lineHeight - baseline;
     ops.push(setTextMatrix(1, 0, 0, 1, x, y), ...font.show(line, a.size));
   });
   ops.push(endText());
@@ -855,7 +857,7 @@ export async function paintAnnotation(
       body.push(...(await stampOps(a, res, sink)));
       break;
     case "mark": {
-      const segs = markPath(a.shape, a.rect);
+      const segs = markPath(a.shape, a.rect, a.rotation);
       body.push(setStrokingRgbColor(...rgb(a.color)), setFillingRgbColor(...rgb(a.color)));
       if (a.shape === "dot") body.push(...pathOps(segs), fill());
       else body.push(setLineWidth(markStrokeWidth(a.rect, a.width)), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), ...pathOps(segs), stroke());

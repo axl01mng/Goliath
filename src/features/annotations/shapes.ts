@@ -106,7 +106,19 @@ export function circlePath(c: Point, r: number): PathSeg[] {
 }
 
 /** Coche, croix ou point dans une boîte (les deux premières sont tracées, le point rempli). */
-export function markPath(shape: MarkShape, r: Rect): PathSeg[] {
+export function markPath(shape: MarkShape, rect: Rect, rotation: number = 0): PathSeg[] {
+  if (!rotation) return uprightMark(shape, rect);
+  const [cx, cy] = [rect.x + rect.w / 2, rect.y + rect.h / 2];
+  const turned = rotation % 180 !== 0;
+  const [w, h] = turned ? [rect.h, rect.w] : [rect.w, rect.h];
+  const [cos, sin] = [Math.round(Math.cos((rotation * Math.PI) / 180)), Math.round(Math.sin((rotation * Math.PI) / 180))];
+  const turn = (p: Point): Point => ({ x: cx + cos * (p.x - cx) - sin * (p.y - cy), y: cy + sin * (p.x - cx) + cos * (p.y - cy) });
+  return uprightMark(shape, { x: cx - w / 2, y: cy - h / 2, w, h }).map((s) =>
+    s.op === "C" ? { ...s, c1: turn(s.c1), c2: turn(s.c2), p: turn(s.p) } : "p" in s ? { ...s, p: turn(s.p) } : s,
+  );
+}
+
+function uprightMark(shape: MarkShape, r: Rect): PathSeg[] {
   const at = (fx: number, fy: number): Point => ({ x: r.x + fx * r.w, y: r.y + fy * r.h });
   switch (shape) {
     case "check":

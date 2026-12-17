@@ -80,13 +80,18 @@ export function RevisionDialog() {
         await fontFiles(),
       );
       close();
-      await addGeneratedPdf(result.bytes, `${t("revision.fileName", { name: heading })}.pdf`, null, defaultDir(tab));
+      await addGeneratedPdf(result.bytes, `${t("revision.fileName", { name: heading })}.pdf`, null, { folder: defaultDir(tab) });
       toast("success", t(result.pages > 1 ? "revision.createdMany" : "revision.createdOne", { n: result.pages }));
       if (result.missing) toast("info", t("annot.unsupportedChars"));
     } catch (err) {
       toast("error", t("revision.failed", { message: err instanceof Error ? err.message : String(err) }));
       setBusy(false);
     }
+  };
+
+  const cards = () => {
+    close();
+    useApp.getState().openDialog({ type: "cards", passages: chosen });
   };
 
   const test = () => {
@@ -109,8 +114,11 @@ export function RevisionDialog() {
       footer={
         passages?.length ? (
           <>
-            <Button className="mr-auto" disabled={!chosen.length || busy} onClick={test}>
+            <Button disabled={!chosen.length || busy} onClick={test}>
               {t("revision.test")}
+            </Button>
+            <Button className="mr-auto" disabled={!chosen.length || busy} onClick={cards} title={t("cards.fromRevision")}>
+              {t("cards.menu")}
             </Button>
             <Button onClick={close}>{t("common.cancel")}</Button>
             <Button variant="primary" disabled={!chosen.length || busy} onClick={() => void create()}>

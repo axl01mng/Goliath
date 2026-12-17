@@ -105,6 +105,23 @@ export function Dialog({ title, onClose, children, footer, width = "w-[460px]", 
     return () => previous?.focus?.();
   }, [previous]);
 
+  // L'élément qui avait le focus a pu disparaître (contenu remplacé) : la fenêtre reprend le clavier.
+  const closing = useRef<(() => void) | null>(null);
+  closing.current = dismissable ? onClose : null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = ref.current;
+      const all = document.querySelectorAll("[role=dialog]");
+      if (!el || document.activeElement !== document.body || all[all.length - 1] !== el) return;
+      el.focus();
+      if (e.key !== "Escape" || !closing.current) return;
+      e.preventDefault();
+      closing.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape" && dismissable) {
       e.stopPropagation();

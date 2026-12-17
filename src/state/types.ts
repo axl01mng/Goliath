@@ -175,6 +175,10 @@ export interface TextAnnotation extends AnnotationBase {
   cover: boolean;
   /** Texte modifié : réutiliser la police d'origine si elle contient les caractères (vrai par défaut). */
   matchFont?: boolean;
+  /** Écart entre deux lignes, en points (réponse sur des lignes à compléter) ; 1,2 fois la taille sinon. */
+  leading?: number;
+  /** Réponse posée sur une fiche : nombre de lignes, taille voulue, et descente de la première ligne par point de taille en moins. */
+  blank?: { lines: number; size: number; drop: number; /** Case ou cellule : hauteur où le texte est centré. */ room?: number };
 }
 
 export interface ImageAnnotation extends AnnotationBase {
@@ -256,6 +260,8 @@ export interface MarkAnnotation extends AnnotationBase {
   type: "mark";
   shape: MarkShape;
   rect: Rect;
+  /** Droite pour le lecteur sur une page pivotée. */
+  rotation?: Rotation;
   color: string;
   width: number;
 }
@@ -476,6 +482,7 @@ export type Tool =
   | "check"
   | "cross"
   | "dot"
+  | "fillBlank"
   | "caret"
   | "replace"
   | "eraser"

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { clampRuler, DEFAULT_EASY_READ, normalizeEasyRead, RULER_HEIGHTS, type EasyReadStyle } from "../features/easyread/style";
 import { normalizeRemarks, normalizeTemplates, type GradingTemplate } from "../features/grading/grading";
+import { normalizeMcqs, type Mcq } from "../features/qcm/score";
 import { isOcrLang, type OcrLang } from "../features/ocr/langs";
 import type { Lang } from "../i18n";
 import { isTauri } from "../lib/platform";
@@ -59,6 +60,10 @@ export interface Prefs {
   /** Mode classe : dernier dossier de copies, et note posée d'office sur chaque copie corrigée. */
   classFolder: string | null;
   classAutoGrade: boolean;
+  /** Dernière liste d'élèves saisie (paquet de copies). Elle reste sur l'ordinateur. */
+  classList: string[];
+  /** QCM créés ou corrigés, avec leur corrigé. */
+  mcqs: Mcq[];
   /** Fiche de révision : sens donné à chaque couleur de surligneur (« Définitions »). */
   highlightNames: Record<string, string>;
 }
@@ -98,6 +103,8 @@ export const DEFAULT_PREFS: Prefs = {
   remarks: null,
   classFolder: null,
   classAutoGrade: true,
+  classList: [],
+  mcqs: [],
   highlightNames: {},
 };
 
@@ -157,6 +164,8 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
   out.gradingTemplates = normalizeTemplates(raw.gradingTemplates);
   out.remarks = normalizeRemarks(raw.remarks);
   if (typeof raw.classFolder === "string") out.classFolder = raw.classFolder;
+  if (Array.isArray(raw.classList)) out.classList = raw.classList.filter((n): n is string => typeof n === "string").map((n) => n.slice(0, 80)).slice(0, 200);
+  out.mcqs = normalizeMcqs(raw.mcqs).slice(0, 60);
   if (raw.highlightNames && typeof raw.highlightNames === "object") {
     const names = Object.entries(raw.highlightNames).filter(([key, name]) => /^_?#[0-9a-f]{6}$/.test(key) && typeof name === "string");
     out.highlightNames = Object.fromEntries(names.slice(0, 100).map(([key, name]) => [key, name.slice(0, 60)]));

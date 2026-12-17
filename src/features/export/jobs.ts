@@ -13,6 +13,10 @@ import { redactPdf, type RedactInput, type RedactPage, type RedactResult } from 
 import { photosToPdf, type PhotoPage } from "../photos/toPdf";
 import { revisionSheet, type SheetInput, type SheetResult } from "../revision/sheet";
 import type { FontFiles } from "./fontFiles";
+import { ruledPdf, type Ruling } from "../pages/paper";
+import { cardsPdf } from "../cards/cardsPdf";
+import type { SheetSpec } from "../qcm/sheet";
+import { mcqSheet, type SheetTexts } from "../qcm/sheetPdf";
 import { splitPdf } from "./split";
 
 export type JobRequest =
@@ -26,6 +30,9 @@ export type JobRequest =
   | { op: "decrypt"; bytes: Uint8Array; password?: string; known?: PdfSecurity }
   | { op: "encrypt"; bytes: Uint8Array; security: PdfSecurity }
   | { op: "photos"; pages: PhotoPage[] }
+  | { op: "cards"; title: string; cards: { front: string; back: string }[]; fonts: FontFiles }
+  | { op: "mcq"; spec: SheetSpec; texts: SheetTexts; fonts: FontFiles }
+  | { op: "paper"; ruling: Ruling; width: number; height: number; count: number }
   | { op: "sheet"; input: SheetInput; fonts: FontFiles }
   | { op: "compress"; input: ExportInput; level: CompressLevel };
 
@@ -106,6 +113,18 @@ export async function runJob(request: JobRequest, onProgress?: Progress): Promis
     }
     case "photos": {
       const result = await photosToPdf(request.pages);
+      return { result, transfer: [result.buffer as ArrayBuffer] };
+    }
+    case "cards": {
+      const result = await cardsPdf(request.title, request.cards, request.fonts);
+      return { result, transfer: [result.buffer as ArrayBuffer] };
+    }
+    case "mcq": {
+      const result = await mcqSheet(request.spec, request.texts, request.fonts);
+      return { result, transfer: [result.buffer as ArrayBuffer] };
+    }
+    case "paper": {
+      const result = await ruledPdf(request.ruling, request.width, request.height, request.count);
       return { result, transfer: [result.buffer as ArrayBuffer] };
     }
     case "sheet": {

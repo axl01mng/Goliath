@@ -288,7 +288,7 @@ export const AnnotationShape = memo(function AnnotationShape({ a, tabId }: { a: 
     case "caret":
       return <path d={toSvgPath(caretPath(a.at, a.size))} fill={a.color} />;
     case "mark": {
-      const segs = markPath(a.shape, a.rect);
+      const segs = markPath(a.shape, a.rect, a.rotation);
       return a.shape === "dot" ? (
         <path d={toSvgPath(segs)} fill={a.color} />
       ) : (
@@ -360,6 +360,7 @@ export function textBoxStyle(a: TextAnnotation): CSSProperties {
     fontStyle: a.italic ? "italic" : "normal",
     color: a.color,
     textAlign: a.align,
+    ...(a.leading ? { lineHeight: `${a.leading}px` } : null),
     background: a.background ?? "transparent",
     // Contour à l'intérieur de la boîte, sans décaler le texte (comme dans le PDF).
     outline: border ? `${border}px solid ${a.border}` : undefined,

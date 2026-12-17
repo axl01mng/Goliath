@@ -8,10 +8,10 @@ import { resources } from "../../state/registry";
 import { activeTab, toast, useApp } from "../../state/store";
 import type { Annotation, DocModel, PageModel } from "../../state/types";
 import { Button, cx, Dialog, IconButton } from "../../components/ui";
-import { exportDocument, splitDocument } from "../export/client";
+import { exportDocument, paperDocument, splitDocument } from "../export/client";
 import { backend } from "../system/backend";
 import { loadWithPassword } from "../security/prompt";
-import { createTab, errorFor, importEdits, newDocument, type LoadedSource } from "../system/documents";
+import { addGeneratedPdf, createTab, errorFor, importEdits, newDocument, type LoadedSource } from "../system/documents";
 import { defaultDir, exportInputFor } from "../system/save";
 import {
   clampPageCount,
@@ -20,11 +20,14 @@ import {
   PAPER_FORMATS,
   paperSize,
   sizeInMillimetres,
+  untitledTitle,
   type NewDocumentOptions,
   type Orientation,
   type PaperFormat,
 } from "./newDocument";
+import { goToPage } from "../viewer/viewerEvents";
 import { insertPages, pagesFromSource, subsetModel } from "./pageOps";
+import { MM, RULINGS, rulingLayers, type Ruling } from "./paper";
 import { chunkPages, flattenGroups, formatPageRanges, parsePageRanges } from "./pageRanges";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -387,6 +390,20 @@ export function ExtractDialog() {
 // Nouveau document
 // ---------------------------------------------------------------------------------------------
 
+/** Coin d'une feuille réglée, à l'échelle. */
+function RulingPreview({ kind }: { kind: Ruling }) {
+  const { w, h } = paperSize("a4", "portrait");
+  // Les réglures à marge se reconnaissent à leur marge ; la portée, à ses cinq lignes.
+  const view = kind === "music" ? [20, 12, 62, 46] : [22, 14, 42, 31];
+  return (
+    <svg viewBox={view.map((v) => v * MM).join(" ")} className="mb-1 block w-full rounded-[3px] bg-white ring-1 ring-black/10" aria-hidden="true">
+      {rulingLayers(kind, w, h).map((layer, i) => (
+        <path key={i} d={layer.lines.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${layer.dot ? x2 + 0.01 : x2} ${y2}`).join("")} stroke={layer.color} strokeWidth={Math.max(layer.width, 0.3)} strokeLinecap={layer.dot ? "round" : "butt"} fill="none" />
+      ))}
+    </svg>
+  );
+}
+
 /** Derniers réglages utilisés, repris à la prochaine ouverture du dialogue. */
 let lastNewDocument: NewDocumentOptions = DEFAULT_NEW_DOCUMENT;
 
@@ -396,16 +413,45 @@ export function NewDocumentDialog() {
   const [format, setFormat] = useState<PaperFormat>(lastNewDocument.format);
   const [orientation, setOrientation] = useState<Orientation>(lastNewDocument.orientation);
   const [pagesText, setPagesText] = useState(String(lastNewDocument.pages));
+  const [ruling, setRuling] = useState<Ruling>(lastNewDocument.ruling);
+  const [open] = useState(activeTab);
+  const canInsert = open?.status === "ready" && !open.locked;
+  const [insert, setInsert] = useState(false);
+  const [busy, setBusy] = useState(false);
   const pages = clampPageCount(Number(pagesText));
   const valid = /^\s*\d+\s*$/.test(pagesText) && Number(pagesText) >= 1 && Number(pagesText) <= MAX_NEW_PAGES;
-  const size = sizeInMillimetres(paperSize(format, orientation));
+  const paper = paperSize(format, orientation);
+  const size = sizeInMillimetres(paper);
 
-  const create = (e?: React.FormEvent) => {
+  const create = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!valid) return;
-    lastNewDocument = { format, orientation, pages };
-    close();
-    newDocument(lastNewDocument);
+    if (!valid || busy) return;
+    lastNewDocument = { format, orientation, pages, ruling };
+    if (ruling === "blank" && !insert) {
+      close();
+      newDocument(lastNewDocument);
+      return;
+    }
+    setBusy(true);
+    try {
+      const bytes = await paperDocument(ruling, paper.w, paper.h, pages);
+      const app = useApp.getState();
+      if (insert && open) {
+        const at = open.view.page + 1;
+        await addGeneratedPdf(bytes, t(`paper.${ruling}`), open.id, { at });
+        setTimeout(() => goToPage({ tabId: open.id, page: at }), 30);
+        toast("success", t("newDoc.inserted", { n: pages }));
+      } else {
+        const title = untitledTitle(t("save.untitled"), app.tabs.map((tab) => tab.title));
+        const { tabId } = await addGeneratedPdf(bytes, title, null);
+        // Tant qu'on n'y a rien écrit, il se ferme sans question, comme un document vierge.
+        app.updateTab(tabId, (tab) => ({ savedModel: tab.model }));
+      }
+      close();
+    } catch (err) {
+      toast("error", t("error.generic", { message: message(err) }));
+      setBusy(false);
+    }
   };
 
   const field = "h-8 rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-2 text-[13px]";
@@ -413,16 +459,17 @@ export function NewDocumentDialog() {
     <Dialog
       title={t("newDoc.title")}
       onClose={close}
+      width="w-[560px]"
       footer={
         <>
           <Button onClick={close}>{t("common.cancel")}</Button>
-          <Button variant="primary" type="submit" form="new-document-form" disabled={!valid}>
-            {t("newDoc.create")}
+          <Button variant="primary" type="submit" form="new-document-form" disabled={!valid || busy}>
+            {t(insert ? "newDoc.insert" : "newDoc.create")}
           </Button>
         </>
       }
     >
-      <form id="new-document-form" onSubmit={create} className="space-y-4">
+      <form id="new-document-form" onSubmit={(e) => void create(e)} className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <label htmlFor="new-doc-format" className="font-medium">
             {t("newDoc.format")}
@@ -455,6 +502,25 @@ export function NewDocumentDialog() {
           </div>
         </fieldset>
 
+        <fieldset>
+          <legend className="mb-2 font-medium">{t("newDoc.ruling")}</legend>
+          <div className="grid grid-cols-4 gap-2">
+            {RULINGS.map((kind) => (
+              <label
+                key={kind}
+                className={cx(
+                  "cursor-pointer rounded-lg border p-1.5 text-center text-[11.5px] leading-tight has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500",
+                  ruling === kind ? "border-accent-600 bg-accent-600/10 text-accent-700 dark:text-accent-300" : "border-[var(--panel-border)]",
+                )}
+              >
+                <input type="radio" name="new-doc-ruling" value={kind} checked={ruling === kind} onChange={() => setRuling(kind)} className="sr-only" />
+                <RulingPreview kind={kind} />
+                {t(`paper.${kind}`)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <div className="flex items-center justify-between gap-4">
           <label htmlFor="new-doc-pages" className="font-medium">
             {t("newDoc.pages")}
@@ -472,12 +538,24 @@ export function NewDocumentDialog() {
           />
         </div>
 
+        {canInsert && (
+          <fieldset>
+            <legend className="sr-only">{t("merge.target")}</legend>
+            {([false, true] as const).map((value) => (
+              <label key={String(value)} className="mb-1 flex items-center gap-2">
+                <input type="radio" name="new-doc-target" checked={insert === value} onChange={() => setInsert(value)} className="accent-accent-600" />
+                <span className="min-w-0 truncate">{value ? t("newDoc.targetInsert", { name: open.title }) : t("merge.newDocument")}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+
         <p id="new-doc-summary" className={cx("text-[12.5px]", valid ? "text-[var(--text-muted)]" : "text-red-600")}>
           {valid
             ? t("newDoc.summary", { n: pages, w: size.w, h: size.h })
             : t("newDoc.invalidPages", { max: MAX_NEW_PAGES })}
         </p>
-        <p className="rounded-md bg-[var(--app-bg)] px-3 py-2 text-[12.5px] text-[var(--text-muted)]">{t("newDoc.hint")}</p>
+        {!insert && <p className="rounded-md bg-[var(--app-bg)] px-3 py-2 text-[12.5px] text-[var(--text-muted)]">{t("newDoc.hint")}</p>}
       </form>
     </Dialog>
   );

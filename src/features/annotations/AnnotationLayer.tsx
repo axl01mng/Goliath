@@ -20,7 +20,7 @@ import { usePrefs } from "../../state/prefs";
 import { resources } from "../../state/registry";
 import { getTab, toolStyle, useApp } from "../../state/store";
 import type { Annotation, FieldAnnotation, InkPoint, MarkShape, PageModel, Point, Rect, TextAnnotation, Tool } from "../../state/types";
-import { LINE_HEIGHT, TEXT_PADDING } from "../export/text";
+import { CSS_FONT, LINE_HEIGHT, TEXT_PADDING, wrapText } from "../export/text";
 import {
   addAnnotation,
   boxFromDisplayCorner,
@@ -38,6 +38,7 @@ import { openMath } from "../math/actions";
 import { fieldFromWidget } from "../forms/widgets";
 import type { Guide } from "../geometry/instruments";
 import { decimalMark, guideFor, GUIDED_TOOLS, setHover, setReadout, useGeometry } from "../geometry/store";
+import { MIN_ANSWER_SIZE, withAnswerSize } from "../fill/answers";
 import { placeAt } from "../grading/actions";
 import { sampleColors, spanFontStyle } from "./editText";
 import {
@@ -87,7 +88,7 @@ const DRAG_THRESHOLD = 3;
 /** Outils qui créent par glisser (un simple clic donne une taille par défaut). */
 const DRAG_TOOLS: Tool[] = ["ink", "rect", "ellipse", "arrow", "line", "measureDistance", "textbox", "callout", "stamp"];
 /** Outils qui créent d'un clic. */
-const CLICK_TOOLS: Tool[] = ["note", "text", "place", "check", "cross", "dot", "caret"];
+const CLICK_TOOLS: Tool[] = ["note", "text", "fillBlank", "place", "check", "cross", "dot", "caret"];
 /** Outils à sommets multiples : un clic par sommet, double-clic ou Entrée pour terminer. */
 const POLY_TOOLS: Tool[] = ["polygon", "polyline", "cloud", "measurePerimeter", "measureArea"];
 const CLOSED_POLY_TOOLS: Tool[] = ["polygon", "cloud", "measureArea"];
@@ -341,7 +342,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
       const eraserEnd = isEraserEnd(e);
       if ((e.button !== 0 && !eraserEnd) || locked) return;
       const target = e.target as HTMLElement;
-      if (target.closest('[contenteditable="true"], textarea, input, select, .note-editor, .form-layer')) return;
+      if (target.closest('[contenteditable="true"], textarea, input, select, .note-editor, .form-layer, .fill-blank')) return;
       const p = toBase(e.clientX, e.clientY);
       const app = useApp.getState();
       const currentTool = eraserEnd ? "eraser" : app.tool;
@@ -647,7 +648,7 @@ export function AnnotationLayer({ tabId, page, zoom, width, height, pageRef, int
         ? rectFromPoints(drag.start, drag.current)
         : null;
   const capturing = interactive && !locked && (designing || DRAW_TOOLS.includes(tool));
-  const cursor = !capturing ? undefined : tool === "formEdit" ? "default" : tool === "text" ? "text" : tool === "eraser" ? ERASER_CURSOR : "crosshair";
+  const cursor = !capturing ? undefined : tool === "formEdit" ? "default" : tool === "text" || tool === "fillBlank" ? "text" : tool === "eraser" ? ERASER_CURSOR : "crosshair";
   const baseStyle: CSSProperties = {
     position: "absolute",
     left: 0,
@@ -960,13 +961,14 @@ function createFromClick(tabId: string, page: PageModel, tool: Tool, p: Point, h
       useApp.setState({ editingId: note.id });
       return;
     }
+    case "fillBlank":
     case "text": {
       if (hit?.type === "text") {
         app.updateTab(tabId, { selection: [hit.id] });
         useApp.setState({ editingId: hit.id });
         return;
       }
-      const box = createTextBox(page, p, "text");
+      const box = createTextBox(page, p, tool);
       addAnnotation(tabId, box);
       useApp.setState({ editingId: box.id });
       return;
@@ -978,7 +980,7 @@ function createFromClick(tabId: string, page: PageModel, tool: Tool, p: Point, h
     case "cross":
     case "dot": {
       const size = Math.max(4, style.size);
-      addAnnotation(tabId, { ...base, type: "mark", shape: MARK_SHAPES[tool]!, rect: centeredRect(p, size, size), color: style.color, width: style.width }, false);
+      addAnnotation(tabId, { ...base, type: "mark", shape: MARK_SHAPES[tool]!, rect: centeredRect(p, size, size), rotation: uprightRotation(page), color: style.color, width: style.width }, false);
       return;
     }
     case "caret": {
@@ -1252,9 +1254,33 @@ function TextBox({ tabId, a, editing, label, placeholder }: { tabId: string; a: 
   const pending = useRef(false);
   const live = useRef(false);
 
+  /** Réponse sur une fiche : la taille diminue pour que le texte tienne à sa place. */
+  const oneLine = a.blank?.lines === 1 && !a.blank.room && a.size > MIN_ANSWER_SIZE;
+  const fit = (el: HTMLElement) => {
+    if (!a.blank) return;
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (ctx) ctx.font = `${a.italic ? "italic " : ""}${a.bold ? "bold " : ""}100px ${CSS_FONT[a.font]}`;
+    const { lines, room } = a.blank;
+    const inner = a.rect.w - 2 * TEXT_PADDING - 0.5;
+    const width = (text: string) => (ctx ? ctx.measureText(text).width / 100 : 0);
+    const text = (el.innerText ?? "").replace(/\n$/, "");
+    // Dans une case, plusieurs lignes un peu plus petites se lisent mieux qu'une seule minuscule.
+    const height = (s: number) => wrapText(text, inner, (x) => width(x) * s).length * s * LINE_HEIGHT + 2 * TEXT_PADDING;
+    let size = a.blank.size;
+    for (; size > MIN_ANSWER_SIZE; size -= 0.5) {
+      el.style.fontSize = `${size}px`;
+      // Même largeur que dans le PDF, où le texte passerait sinon à la ligne.
+      if (room ? height(size) <= room : lines === 1 ? Math.max(...text.split("\n").map(width)) * size <= inner : el.scrollHeight <= a.rect.h + 1) break;
+    }
+    el.style.fontSize = `${size}px`;
+    const h = room ? Math.max(height(size), LINE_HEIGHT * size + 2 * TEXT_PADDING) : undefined;
+    if (size !== a.size || (h && Math.abs(h - a.rect.h) > 0.1)) updateAnnotations(tabId, [a.id], (x) => (x.type === "text" ? withAnswerSize(x, size, h) : x), `answer:${a.id}`);
+  };
+
   const measure = () => {
     const el = ref.current;
     if (!el) return;
+    fit(el);
     draft.current = { text: (el.innerText ?? "").replace(/\n$/, ""), h: el.scrollHeight, w: singleLine ? el.scrollWidth + 2 : 0 };
   };
 
@@ -1322,6 +1348,7 @@ function TextBox({ tabId, a, editing, label, placeholder }: { tabId: string; a: 
         pointerEvents: editing ? "auto" : "none",
         minHeight: a.rect.h,
         height: editing ? "auto" : a.rect.h,
+        ...(oneLine ? { whiteSpace: "pre" } : null),
         ...(editing && singleLine ? { width: "auto", minWidth: a.rect.w, whiteSpace: "pre" } : null),
       }}
       onBlur={editing ? () => commit(true) : undefined}

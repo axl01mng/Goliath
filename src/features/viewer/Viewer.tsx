@@ -76,6 +76,7 @@ const HINTS: Partial<Record<Tool, MessageKey>> = {
   check: "tool.hint.mark",
   cross: "tool.hint.mark",
   dot: "tool.hint.mark",
+  fillBlank: "tool.hint.fillBlank",
   caret: "tool.hint.caret",
   replace: "tool.hint.replace",
   eraser: "tool.hint.eraser",

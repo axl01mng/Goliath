@@ -36,7 +36,11 @@ export async function openClass() {
 
 export async function chooseClass() {
   const dir = await backend.pickFolderDialog(t("class.choose"), usePrefs.getState().classFolder);
-  if (!dir) return;
+  if (dir) await loadClass(dir);
+}
+
+/** Ouvre la classe dont les copies sont dans `dir`, un dossier choisi par l'utilisateur. */
+export async function loadClass(dir: string) {
   const files = await backend.listPdfs(dir);
   if (!files.length) {
     toast("error", t("class.empty", { name: basename(dir) }), { timeout: 10000 });

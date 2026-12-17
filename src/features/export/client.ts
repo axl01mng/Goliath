@@ -11,7 +11,10 @@ import type { LocateQuery, LocateResult } from "../redact/locate";
 import type { DecryptResult } from "../security/pdfCrypt";
 import type { PdfSecurity } from "../security/security";
 import type { CompressLevel } from "../compress/compress";
+import type { Ruling } from "../pages/paper";
 import type { SheetInput, SheetResult } from "../revision/sheet";
+import type { SheetSpec } from "../qcm/sheet";
+import type { SheetTexts } from "../qcm/sheetPdf";
 import type { FontFiles } from "./fontFiles";
 import type { CompressResult, JobRequest, JobResponse, Progress, SplitResult, StripResult } from "./jobs";
 import type { RedactInput, RedactPage, RedactResult } from "./redactPdf";
@@ -75,6 +78,21 @@ export function exportDocument(input: ExportInput): Promise<ExportResult> {
 /** Assemble des pages en images (photos redressées) dans un PDF. */
 export function photosDocument(pages: PhotoPage[]): Promise<Uint8Array> {
   return run({ op: "photos", pages }) as Promise<Uint8Array>;
+}
+
+/** Cartes de révision à découper. */
+export function cardsDocument(title: string, cards: { front: string; back: string }[], fonts: FontFiles): Promise<Uint8Array> {
+  return run({ op: "cards", title, cards, fonts }) as Promise<Uint8Array>;
+}
+
+/** Feuille de réponses d'un QCM. */
+export function mcqDocument({ id, questions, choices }: SheetSpec, texts: SheetTexts, fonts: FontFiles): Promise<Uint8Array> {
+  return run({ op: "mcq", spec: { id, questions, choices }, texts, fonts }) as Promise<Uint8Array>;
+}
+
+/** Pages de papier réglé (grands carreaux, portées…). */
+export function paperDocument(ruling: Ruling, width: number, height: number, count: number): Promise<Uint8Array> {
+  return run({ op: "paper", ruling, width, height, count }) as Promise<Uint8Array>;
 }
 
 /** Met en page une fiche de révision. */

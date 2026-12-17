@@ -1,5 +1,5 @@
 use crate::error::{CoreError, CoreResult, ErrorCode};
-use crate::names::unique_path;
+use crate::names::{sanitize_file_name, unique_path};
 use crate::pdf::{has_pdf_extension, looks_like_pdf};
 use crate::time::{file_stamp, local_millis};
 use serde::Serialize;
@@ -168,6 +168,14 @@ pub fn list_pdfs(dir: &Path) -> CoreResult<Vec<FolderPdf>> {
     Ok(found)
 }
 
+/// Crée un dossier dans `parent`, sous un nom libre, et renvoie son chemin.
+pub fn create_folder(parent: &Path, name: &str) -> CoreResult<PathBuf> {
+    // Un point du nom (« DM 2.1 ») n'est pas une extension.
+    let path = unique_path(parent, &sanitize_file_name(name));
+    fs::create_dir(&path).map_err(|e| CoreError::from_io(e, "Création du dossier"))?;
+    Ok(path)
+}
+
 /// Ajoute les PDF visibles de `dir` à `found` et renvoie ses sous-dossiers visibles.
 fn collect_pdfs(dir: &Path, folder: Option<&str>, found: &mut Vec<FolderPdf>) -> CoreResult<Vec<PathBuf>> {
     let entries = fs::read_dir(dir).map_err(|e| CoreError::from_io(e, "Lecture du dossier"))?;
@@ -292,6 +300,17 @@ mod tests {
         assert_eq!(info.name, "a.pdf");
         assert_eq!(info.size, MINIMAL_PDF.len() as u64);
         assert!(!info.read_only);
+    }
+
+    #[test]
+    fn creates_a_folder_under_a_free_name() {
+        let dir = TempDir::new();
+        let first = create_folder(dir.path(), "DM 3 : ../4e B").unwrap();
+        assert!(first.is_dir());
+        assert_eq!(first.parent(), Some(dir.path()));
+        let second = create_folder(dir.path(), "DM 3 : ../4e B").unwrap();
+        assert!(second.is_dir() && second != first);
+        assert!(create_folder(&dir.path().join("absent"), "x").is_err());
     }
 
     #[test]

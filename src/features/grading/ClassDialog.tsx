@@ -4,6 +4,8 @@ import { useT } from "../../i18n";
 import { usePrefs } from "../../state/prefs";
 import { useApp } from "../../state/store";
 import { Button, cx, Dialog, Spinner } from "../../components/ui";
+import { runCommand } from "../system/commands";
+import { openPath } from "../system/documents";
 import { chooseClass, closeClass, exportGrades, nextToGrade, openCopy, readyCopies, returnCopies, updateOtherCopies } from "./classActions";
 import { classStats, copyStatus, lostRows, otherScheme } from "./classGrades";
 import { liveGrading, studentOf, useClass } from "./classStore";
@@ -30,6 +32,13 @@ export function ClassDialog() {
   const finished = rows.filter((r) => r.status === "done").length;
   const next = nextToGrade(tabs);
   const waiting = reading || !!busy;
+  const splitOnlyCopy = async () => {
+    close();
+    const [copy] = copies;
+    closeClass();
+    await openPath(copy.path);
+    runCommand("split_stack");
+  };
   const open = (path: string) => {
     close();
     void openCopy(path);
@@ -97,7 +106,14 @@ export function ClassDialog() {
         <p className="mb-1 text-[var(--text-muted)]">{t("class.hardest", { list: stats.hardest.map((r) => `${r.label} (${percent(r.rate!)})`).join(", ") })}</p>
       )}
       {!waiting && !scheme && <p className="mb-1 text-[var(--text-muted)]">{t("class.noScheme")}</p>}
-      {!waiting && copies.length === 1 && <p className="mb-1 text-[var(--text-muted)]">{t("class.oneFile")}</p>}
+      {!waiting && copies.length === 1 && (
+        <p className="mb-1 text-[var(--text-muted)]">
+          {t("class.oneFile")}{" "}
+          <button type="button" className="text-accent-700 underline dark:text-accent-300" onClick={() => void splitOnlyCopy()}>
+            {t("stack.menu")}
+          </button>
+        </p>
+      )}
       {!waiting && others.length > 0 && (
         <div className="my-3 flex items-center gap-3 rounded-md border border-amber-400/70 bg-amber-50 p-2.5 text-[12.5px] leading-snug text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
           <TriangleAlert size={16} className="shrink-0" aria-hidden="true" />

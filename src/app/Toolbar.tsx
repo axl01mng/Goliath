@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Circle,
   CircleDot,
+  ClipboardPen,
   Cloud,
   Dot,
   DraftingCompass,
@@ -72,6 +73,7 @@ import { MenuButton, ToolGroupButton, type MenuEntry } from "../components/Menu"
 import { CUSTOM_STAMP, STAMP_PRESETS, stampPreset } from "../features/annotations/stamps";
 import { chooseStamp, runCommand, TOOL_COMMANDS } from "../features/system/commands";
 import { shortcutLabel } from "../features/system/shortcuts";
+import { ProtractorIcon } from "../features/geometry/ProtractorIcon";
 import { useGeometry } from "../features/geometry/store";
 import { can } from "../features/security/access";
 import { goToPage, onFocusRequest } from "../features/viewer/viewerEvents";
@@ -154,6 +156,7 @@ const GROUPS: ToolGroup[] = [
     id: "fill",
     label: "toolbar.group.fill",
     tools: [
+      { tool: "fillBlank", label: "tool.fillBlank", icon: icon(<ClipboardPen size={17} />) },
       { tool: "check", label: "tool.check", icon: icon(<Check size={17} />) },
       { tool: "cross", label: "tool.cross", icon: icon(<X size={17} />) },
       { tool: "dot", label: "tool.dot", icon: icon(<Dot size={17} strokeWidth={5} />) },
@@ -265,9 +268,13 @@ function MoreMenu({ ready, locked }: { ready: boolean; locked: boolean }) {
     commandEntry("new_document", t("newDoc.menu")),
     commandEntry("photos", t("photos.menu")),
     commandEntry("open_class", t("class.menu")),
+    commandEntry("split_stack", t("stack.menu")),
+    commandEntry("qcm_create", t("qcm.createMenu")),
+    commandEntry("qcm_grade", t("qcm.gradeMenu")),
     commandEntry("ocr", t("ocr.menu"), { separator: true, disabled: !ready }),
     commandEntry("toggle_grading", t("grading.menu"), { disabled: !ready }),
     commandEntry("revision", t("revision.menu"), { disabled: !ready }),
+    commandEntry("cards", t("cards.menu")),
     commandEntry("quiz", t("quiz.menu"), { disabled: !ready }),
     commandEntry("protect", t("security.protect"), { disabled: !ready, separator: true }),
     commandEntry("compress", t("compress.menu"), { disabled: !ready }),
@@ -365,16 +372,6 @@ function StampButton({ active, disabled }: { active: boolean; disabled: boolean 
       onClick={() => runCommand("tool_stamp")}
       items={items}
     />
-  );
-}
-
-/** Rapporteur : demi-disque gradué. */
-function ProtractorIcon({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 18a10 10 0 0 1 20 0Z" />
-      <path d="M12 8v2.5M6.3 12.3l1.6 1.6M17.7 12.3l-1.6 1.6M9.5 18a2.5 2.5 0 0 1 5 0" />
-    </svg>
   );
 }
 
