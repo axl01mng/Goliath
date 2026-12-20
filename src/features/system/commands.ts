@@ -18,6 +18,7 @@ import { openClass, stepCopy } from "../grading/classActions";
 import type { InstrumentKind } from "../geometry/instruments";
 import { openMath } from "../math/actions";
 import { openOcr } from "../ocr/open";
+import { addBookmark } from "../outline/actions";
 import { deletePages, duplicatePages, insertBlankPage, rotatePages } from "../pages/pageOps";
 import { openPhotos } from "../photos/open";
 import { toggleQuiz } from "../revision/quiz";
@@ -366,6 +367,22 @@ const handlers: Record<string, () => void | Promise<void>> = {
     if (tab) void detachTab(tab.id);
   },
   shortcuts: () => useApp.getState().openDialog({ type: "shortcuts" }),
+  command_palette: () => {
+    const { dialog, openDialog, closeDialog, presentation } = useApp.getState();
+    if (dialog?.type === "palette") closeDialog();
+    else if (!dialog && !presentation) openDialog({ type: "palette" });
+  },
+  add_bookmark: () => {
+    // Ctrl+B dans un champ de saisie reste au champ (le menu natif reçoit la touche partout).
+    const tab = editable();
+    if (tab && !isTextInput(document.activeElement)) void addBookmark(tab.id);
+  },
+  toggle_outline: () => {
+    if (!ready()) return;
+    const prefs = usePrefs.getState();
+    if (prefs.sidebarOpen && prefs.sidebarPanel === "outline") prefs.set({ sidebarOpen: false });
+    else prefs.set({ sidebarOpen: true, sidebarPanel: "outline" });
+  },
   check_updates: () => checkForUpdates(true),
   next_page: () => {
     const tab = ready();

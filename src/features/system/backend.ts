@@ -7,6 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { basename } from "../../lib/bytes";
 import { isTauri } from "../../lib/platform";
+import type { CatalogEntry } from "../palette/palette";
 
 export interface FileInfo {
   path: string;
@@ -319,6 +320,11 @@ export const backend = {
     if (!isTauri()) return false;
     return call("open_default_apps_settings");
   },
+  /** Commandes du menu natif, dans la langue de l'interface (palette de commandes). Null dans un navigateur. */
+  async menuCatalog(): Promise<CatalogEntry[] | null> {
+    if (!isTauri()) return null;
+    return call("menu_catalog");
+  },
   async appPaths(): Promise<AppPaths | null> {
     if (!isTauri()) return null;
     return call("app_paths");
@@ -335,6 +341,15 @@ export const backend = {
    * Enregistre des données (texte, pièce jointe, image) dans un fichier choisi par
    * l'utilisateur. Renvoie le chemin écrit, ou null si l'utilisateur annule.
    */
+  /** Choisit un fichier texte à importer et le lit (null : annulé). */
+  async importTextFile(extensions: string[], filterName: string, title?: string): Promise<{ name: string; text: string } | null> {
+    if (!isTauri()) {
+      const [file] = await pickBrowserFiles(extensions.map((e) => `.${e}`).join(","), false);
+      return file ? { name: file.name.replace(/\.[^.]+$/, ""), text: await file.text() } : null;
+    }
+    return call("import_text_file", { extensions, filterName, title });
+  },
+
   async exportFile(name: string, bytes: Uint8Array, mime = "application/octet-stream", dir: string | null = null): Promise<string | null> {
     if (!isTauri()) {
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));

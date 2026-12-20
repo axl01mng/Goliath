@@ -72,6 +72,8 @@ export interface OcrText {
 
 export type FontFamily = "helvetica" | "times" | "courier";
 export type TextAlign = "left" | "center" | "right";
+/** Zone de texte : les lignes pleines peuvent aussi être justifiées. */
+export type BoxAlign = TextAlign | "justify";
 
 /** Statut de révision d'un commentaire. */
 export type ReviewStatus = "none" | "accepted" | "rejected" | "cancelled" | "completed";
@@ -164,7 +166,7 @@ export interface TextAnnotation extends AnnotationBase {
   color: string;
   bold: boolean;
   italic: boolean;
-  align: TextAlign;
+  align: BoxAlign;
   /** Couleur de fond (null : transparent). */
   background: string | null;
   /**
@@ -364,6 +366,35 @@ export interface Grading {
   outOf: number | null;
   /** Arrondi de la note finale, en points. */
   step: number;
+  /** Compétences évaluées, à côté des points (ou à leur place). */
+  skills?: SkillRow[];
+}
+
+/** Niveau de maîtrise, comme dans le livret scolaire : 1 insuffisante, 2 fragile, 3 satisfaisante, 4 très bonne. */
+export type SkillLevel = 1 | 2 | 3 | 4;
+
+export interface SkillRow {
+  id: string;
+  label: string;
+  /** Null : pas encore évaluée. */
+  level: SkillLevel | null;
+}
+
+/** Signet du sommaire. */
+export interface Bookmark {
+  id: string;
+  title: string;
+  /** Page visée (identifiant dans le modèle). Null, ou page absente : signet sans destination. */
+  pageId: string | null;
+  /** Hauteur visée dans la page (0 : haut, 1 : bas). */
+  fraction?: number;
+  /** Lien web d'un signet repris du fichier. */
+  url?: string;
+  bold?: boolean;
+  italic?: boolean;
+  /** Sous-signets dépliés au départ. */
+  open?: boolean;
+  items: Bookmark[];
 }
 
 export interface DocModel {
@@ -379,6 +410,11 @@ export interface DocModel {
   grading?: Grading;
   /** Numéros de page, en-tête, pied de page et filigrane. */
   decor?: PageDecor;
+  /**
+   * Sommaire modifié dans Goliath : il remplace celui du fichier à l'enregistrement. Absent :
+   * le sommaire du fichier est gardé tel quel.
+   */
+  outline?: Bookmark[];
   /**
    * Protection appliquée à l'enregistrement (celle du fichier, ou une nouvelle). Null ou absente :
    * document ordinaire. Contient la clé : à n'écrire sur le disque que dans une session chiffrée.

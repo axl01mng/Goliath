@@ -6,9 +6,38 @@ use goliath_core::pdf::has_pdf_extension;
 use goliath_core::time::now_millis;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_store::StoreExt;
 
 pub const MAIN_LABEL: &str = "main";
+
+/// Fond de l'application (`--app-bg` des styles) selon le thème choisi. WebView2 met plusieurs
+/// secondes à démarrer sur certains ordinateurs : la fenêtre garde ce fond en attendant, au lieu
+/// d'un rectangle blanc. None : thème du système inconnu, fond par défaut.
+fn app_background<R: Runtime>(app: &AppHandle<R>) -> Option<Color> {
+    const LIGHT: Color = Color(0xf3, 0xf4, 0xf6, 0xff);
+    const DARK: Color = Color(0x11, 0x13, 0x18, 0xff);
+    let theme = app.store("settings.json").ok().and_then(|store| store.get("theme")).and_then(|v| v.as_str().map(str::to_string));
+    match theme.as_deref() {
+        Some("dark") => Some(DARK),
+        Some("light") => Some(LIGHT),
+        _ => system_dark().map(|dark| if dark { DARK } else { LIGHT }),
+    }
+}
+
+/// Mode sombre des applications, réglé dans les paramètres de Windows.
+#[cfg(windows)]
+fn system_dark() -> Option<bool> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize").ok()?;
+    key.get_value::<u32, _>("AppsUseLightTheme").ok().map(|light| light == 0)
+}
+
+#[cfg(not(windows))]
+fn system_dark() -> Option<bool> {
+    None
+}
 
 /// Fenêtre active (sinon la fenêtre principale, sinon n'importe laquelle).
 pub fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
@@ -33,7 +62,11 @@ pub fn create_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Webvi
         .find(|w| w.label == MAIN_LABEL)
         .cloned()
         .unwrap_or_default();
-    WebviewWindowBuilder::from_config(app, &config)?.build()
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?;
+    if let Some(color) = app_background(app) {
+        builder = builder.background_color(color);
+    }
+    builder.build()
 }
 
 /// Ouvre une nouvelle fenêtre de documents. `session` : session de sauvegarde automatique à
@@ -47,6 +80,9 @@ pub fn create_doc_window<R: Runtime>(app: &AppHandle<R>, session: Option<String>
         .min_inner_size(760.0, 520.0)
         .zoom_hotkeys_enabled(false)
         .initialization_script(format!("window.__GOLIATH_BOOT__ = {boot};"));
+    if let Some(color) = app_background(app) {
+        builder = builder.background_color(color);
+    }
     if let Some(current) = focused_window(app) {
         if let Ok(pos) = current.outer_position() {
             let scale = current.scale_factor().unwrap_or(1.0);

@@ -2,11 +2,11 @@
  * Barre latérale : miniatures (rendues à la demande, réordonnables par glisser-déposer ou au
  * clavier) et table des matières du PDF.
  */
-import { ChevronRight, Copy, FileOutput, FilePlus, Layers, LayoutGrid, ListTree, Paperclip, RotateCcw, RotateCw, Trash } from "lucide-react";
+import { Copy, FileOutput, FilePlus, Layers, LayoutGrid, ListTree, Paperclip, RotateCcw, RotateCw, Trash } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { isMac } from "../../lib/platform";
-import { getPdfPage, resources } from "../../state/registry";
+import { customLayerConfig, getPdfPage } from "../../state/registry";
 import { usePrefs, type SidebarPanelPref } from "../../state/prefs";
 import { useApp } from "../../state/store";
 import type { PageModel, Tab } from "../../state/types";
@@ -15,11 +15,10 @@ import { baseToDisplayMatrix } from "../../lib/geometry";
 import { fieldsOf } from "../forms/fields";
 import { fieldRenderMode } from "../forms/forms";
 import { duplicate, insertBlank, removePages, rotate } from "../system/commands";
-import { resolveDestination } from "../viewer/destinations";
-import { openExternalLink } from "../viewer/links";
 import { goToPage } from "../viewer/viewerEvents";
 import { displaySize, movePages } from "./pageOps";
 import { AttachmentsPanel, LayersPanel } from "./SidebarPanels";
+import { OutlinePanel } from "../outline/OutlinePanel";
 
 const THUMB_WIDTH = 132;
 
@@ -47,6 +46,8 @@ const Thumbnail = memo(function Thumbnail({ tabId, page, width, height }: { tabI
   const [visible, setVisible] = useState(false);
   const model = useApp((s) => s.tabs.find((tab) => tab.id === tabId)?.model);
   const taken = model?.takenFields;
+  // Calques masqués ou affichés dans le panneau Calques : la miniature montre la page comme la vue.
+  const layersVersion = useApp((s) => s.layersVersion);
   // Les champs modifiés ou créés ici ne sont plus dessinés par PDF.js : leur cadre est ajouté par-dessus.
   const fields = useMemo(() => (model ? fieldsOf(model).filter((f) => f.pageId === page.id) : []), [model, page.id]);
 
@@ -74,7 +75,7 @@ const Thumbnail = memo(function Thumbnail({ tabId, page, width, height }: { tabI
         canvas.height = Math.max(1, Math.floor(viewport.height));
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
-        task = pdfPage.render({ canvas, viewport, annotationMode: fieldRenderMode(tabId, page.source!, taken) });
+        task = pdfPage.render({ canvas, viewport, annotationMode: fieldRenderMode(tabId, page.source!, taken), optionalContentConfigPromise: customLayerConfig(tabId, page.source!) });
         await task.promise;
         if (cancelled || !holder.current) return;
         holder.current.replaceChildren(canvas);
@@ -86,7 +87,8 @@ const Thumbnail = memo(function Thumbnail({ tabId, page, width, height }: { tabI
       cancelled = true;
       task?.cancel();
     };
-  }, [visible, tabId, page.kind, page.source, page.index, page.rotation, width, height, taken]);
+    // layersVersion : redessiner quand un calque change.
+  }, [visible, tabId, page.kind, page.source, page.index, page.rotation, width, height, taken, layersVersion]);
 
   return (
     <div className="relative bg-white" style={{ width, height }} aria-hidden="true">
@@ -273,93 +275,6 @@ function ThumbnailList({ tab }: { tab: Tab }) {
   );
 }
 
-interface OutlineNode {
-  title: string;
-  bold?: boolean;
-  italic?: boolean;
-  dest: string | unknown[] | null;
-  url?: string | null;
-  items: OutlineNode[];
-}
-
-function OutlineTree({ tab }: { tab: Tab }) {
-  const t = useT();
-  const [nodes, setNodes] = useState<OutlineNode[] | null>(null);
-
-  useEffect(() => {
-    const res = resources(tab.id);
-    const pdf = res.baseKey ? res.sources.get(res.baseKey)?.pdf : undefined;
-    if (!pdf) {
-      setNodes([]);
-      return;
-    }
-    void pdf.getOutline().then((o) => setNodes((o as OutlineNode[] | null) ?? []), () => setNodes([]));
-  }, [tab.id]);
-
-  const navigate = async (node: OutlineNode) => {
-    const key = resources(tab.id).baseKey;
-    if (!key || !node.dest) {
-      if (node.url) openExternalLink(node.url);
-      return;
-    }
-    try {
-      const target = await resolveDestination(tab.id, key, node.dest);
-      if (target) goToPage({ tabId: tab.id, ...target, record: true });
-    } catch (err) {
-      console.warn("Destination introuvable", err);
-    }
-  };
-
-  if (nodes === null) return null;
-  if (nodes.length === 0) return <p className="p-4 text-[var(--text-muted)]">{t("sidebar.noOutline")}</p>;
-  return (
-    <div className="scroll-thin min-h-0 flex-1 overflow-y-auto py-2" role="tree" aria-label={t("sidebar.outline")}>
-      {nodes.map((n, i) => (
-        <OutlineItem key={i} node={n} depth={0} onNavigate={navigate} />
-      ))}
-    </div>
-  );
-}
-
-function OutlineItem({ node, depth, onNavigate }: { node: OutlineNode; depth: number; onNavigate: (n: OutlineNode) => void }) {
-  const [open, setOpen] = useState(depth === 0 && node.items.length < 12);
-  const hasChildren = node.items.length > 0;
-  return (
-    <div role="treeitem" aria-expanded={hasChildren ? open : undefined} aria-selected={false}>
-      <div className="flex items-center pr-2" style={{ paddingLeft: 6 + depth * 14 }}>
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          className={cx("rounded p-0.5 text-[var(--text-muted)]", !hasChildren && "invisible")}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <ChevronRight size={13} className={cx("transition-transform", open && "rotate-90")} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate(node)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight" && hasChildren) setOpen(true);
-            if (e.key === "ArrowLeft" && hasChildren) setOpen(false);
-          }}
-          className={cx("min-w-0 flex-1 truncate rounded px-1 py-1 text-left hover:bg-black/5 dark:hover:bg-white/10", node.bold && "font-semibold", node.italic && "italic")}
-          title={node.title}
-        >
-          {node.title}
-        </button>
-      </div>
-      {open && hasChildren && (
-        <div role="group">
-          {node.items.map((child, i) => (
-            <OutlineItem key={i} node={child} depth={depth + 1} onNavigate={onNavigate} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function PageSidebar({ tab }: { tab: Tab }) {
   const t = useT();
   const view = usePrefs((s) => s.sidebarPanel);
@@ -399,7 +314,7 @@ export function PageSidebar({ tab }: { tab: Tab }) {
       {current.id === "thumbs" ? (
         <ThumbnailList tab={tab} />
       ) : current.id === "outline" ? (
-        <OutlineTree tab={tab} />
+        <OutlinePanel tab={tab} />
       ) : current.id === "attachments" ? (
         <AttachmentsPanel tab={tab} />
       ) : (

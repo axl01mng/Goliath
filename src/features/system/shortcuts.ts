@@ -95,10 +95,12 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "escape", keys: ["Escape"], group: "tools", label: "shortcuts.escape" },
   { id: "nudge", keys: ["↑ ↓ ← →"], group: "tools", label: "shortcuts.nudge" },
   { id: "rotate_cw", keys: ["Mod+R"], group: "pages", label: "sidebar.rotateRight" },
+  { id: "add_bookmark", keys: ["Mod+B"], group: "pages", label: "outline.add" },
   { id: "rotate_ccw", keys: ["Mod+L"], group: "pages", label: "sidebar.rotateLeft" },
   { id: "next_tab", keys: ["Ctrl+Tab"], group: "window", label: "tabs.next", global: true },
   { id: "prev_tab", keys: ["Ctrl+Shift+Tab"], group: "window", label: "tabs.prev", global: true },
   { id: "shortcuts", keys: ["F1"], group: "window", label: "shortcuts.title", global: true },
+  { id: "command_palette", keys: ["Mod+K"], group: "window", label: "palette.title", global: true },
 ];
 
 interface Combo {
@@ -211,6 +213,8 @@ export function handleKeyDown(e: KeyboardEvent) {
 
   // Un instrument de géométrie qui a le focus se déplace, tourne et se range au clavier.
   if (!e.altKey && /^(Arrow|Delete$|Backspace$|Enter$)/.test(e.key) && target?.closest("[data-instrument]")) return;
+  // Une liste qui gère elle-même ces touches (signets) : flèches, Suppr, Entrée, F2 lui reviennent.
+  if (/^(Arrow|Delete$|Backspace$|Enter$|F2$)/.test(e.key) && target?.closest("[data-own-keys]")) return;
 
   for (const { shortcut, combo } of parsed) {
     if (!matches(combo, e)) continue;
@@ -219,7 +223,8 @@ export function handleKeyDown(e: KeyboardEvent) {
     if (ARROW_PAGING.has(shortcut.id) && e.key.startsWith("Arrow") && !arrowPagingAllowed()) continue;
     // En présentation, seules la sortie et la navigation (gérée par la présentation) comptent.
     if (app.presentation && !["escape", "presentation", "undo", "redo"].includes(shortcut.id)) break;
-    if (dialogOpen && !["shortcuts"].includes(shortcut.id)) break;
+    // Ctrl+K referme la palette ouverte ; l'aide s'ouvre par-dessus n'importe quelle boîte.
+    if (dialogOpen && !(shortcut.id === "shortcuts" || (shortcut.id === "command_palette" && app.dialog?.type === "palette"))) break;
     e.preventDefault();
     if (shortcut.id === "escape") {
       onEscape();

@@ -7,6 +7,7 @@ import { useT } from "../../i18n";
 import { CSS_UNITS } from "../../lib/geometry";
 import { customLayerConfig, getPageText, getPdfPage } from "../../state/registry";
 import { useApp } from "../../state/store";
+import { equationsKey } from "../math/textItems";
 import type { PageModel, Tool } from "../../state/types";
 import { AnnotationLayer } from "../annotations/AnnotationLayer";
 import { DecorLayer } from "../decor/DecorLayer";
@@ -133,6 +134,7 @@ function TextLayerView({ tabId, page, pageIndex, zoom, selectable, pageRef }: Te
   const current = useApp((s) => s.search.current);
   const revealToken = useApp((s) => s.search.revealToken);
   const searchOpen = useApp((s) => s.search.open);
+  const equations = useApp((s) => equationsKey(s.tabs.find((x) => x.id === tabId)?.model.annotations, page.id));
   const [hits, setHits] = useState<{ left: number; top: number; width: number; height: number; current: boolean }[]>([]);
   const hitsRef = useRef<HTMLDivElement>(null);
 
@@ -145,7 +147,7 @@ function TextLayerView({ tabId, page, pageIndex, zoom, selectable, pageRef }: Te
       try {
         const [pdfPage, content] = await Promise.all([
           getPdfPage(tabId, page.source!, page.index),
-          getPageText(tabId, page),
+          getPageText(tabId, page, useApp.getState().tabs.find((x) => x.id === tabId)?.model.annotations),
         ]);
         if (cancelled) return;
         const viewport = pdfPage.getViewport({ scale: zoom * CSS_UNITS, rotation: (pdfPage.rotate + page.rotation) % 360 });
@@ -175,8 +177,9 @@ function TextLayerView({ tabId, page, pageIndex, zoom, selectable, pageRef }: Te
       layer?.cancel();
       setDivs(null);
     };
+    // equations : le texte des équations posées sur la page en fait partie.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabId, page.kind, page.source, page.index, page.rotation, page.ocr, zoom]);
+  }, [tabId, page.kind, page.source, page.index, page.rotation, page.ocr, zoom, equations]);
 
   // Améliore la sélection (comme la visionneuse de PDF.js) : la fin de contenu suit le pointeur.
   useEffect(() => {

@@ -25,6 +25,7 @@ import { removeDecor } from "../decor/writeDecor";
 import { normalizeGrading } from "../grading/grading";
 import { isSafePath } from "../math/path";
 import { collectGarbage } from "./gc";
+import { removeMathText } from "./mathText";
 import type { AssetInput } from "./painter";
 
 export const GOLIATH_ATTACHMENT = "goliath-edits.json";
@@ -219,6 +220,8 @@ export async function stripGoliathEdits(bytes: Uint8Array, keepDecor = false): P
       }
     }
   }
+  // Texte des équations : réécrit au prochain enregistrement, avec les équations reprises.
+  removeMathText(doc);
   // Habillage effacé ou refait par un autre logiciel : il ne faut pas le dessiner une seconde fois.
   if (edits.decor && (!removeDecor(doc, keepDecor) || keepDecor)) delete edits.decor;
   collectGarbage(doc);

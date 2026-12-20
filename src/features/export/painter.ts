@@ -448,9 +448,11 @@ async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink,
     ops.push(setStrokingRgbColor(...rgb(a.border)), setLineWidth(bw), setLineJoin(LineJoinStyle.Miter), rectangle(bw / 2, bw / 2, a.rect.w - bw, a.rect.h - bw), stroke());
   }
   const inner = Math.max(1, a.rect.w - 2 * TEXT_PADDING);
-  const lines = options.noWrap
-    ? text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")
-    : wrapText(text, inner, (s) => font.width(s, a.size));
+  const paragraphs = text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
+  // Lignes, et si chacune termine un paragraphe (une ligne justifiée ne l'est pas en fin de paragraphe).
+  const wrapped = options.noWrap ? paragraphs.map((p) => [p]) : paragraphs.map((p) => wrapText(p, inner, (s) => font.width(s, a.size)));
+  const lines = wrapped.flat();
+  const ends = new Set(wrapped.reduce<number[]>((acc, group) => [...acc, (acc.at(-1) ?? -1) + group.length], []));
   ops.push(beginText(), setFillingRgbColor(...rgb(a.color)));
   const lineHeight = a.leading ?? a.size * LINE_HEIGHT;
   // Comme en CSS : le texte est centré dans la hauteur de sa ligne.
@@ -467,10 +469,31 @@ async function textOps(a: TextAnnotation, res: DocResources, sink: ResourceSink,
     const y = options.anchor
       ? options.anchor.y - i * lineHeight
       : a.rect.h - TEXT_PADDING - i * lineHeight - baseline;
-    ops.push(setTextMatrix(1, 0, 0, 1, x, y), ...font.show(line, a.size));
+    const words = a.align === "justify" && !ends.has(i) ? justifiedWords(line, x, a.rect.w - TEXT_PADDING, (s) => font.width(s, a.size)) : null;
+    if (words) for (const w of words) ops.push(setTextMatrix(1, 0, 0, 1, w.x, y), ...font.show(w.text, a.size));
+    else ops.push(setTextMatrix(1, 0, 0, 1, x, y), ...font.show(line, a.size));
   });
   ops.push(endText());
   return ops;
+}
+
+/**
+ * Ligne justifiée : chaque mot à sa place, l'espace restant réparti entre les mots (comme dans
+ * l'aperçu, avec text-align: justify). Null si la ligne n'a qu'un mot.
+ */
+export function justifiedWords(line: string, left: number, right: number, measure: (s: string) => number): { text: string; x: number }[] | null {
+  const words = line.trim().split(/ +/);
+  if (words.length < 2) return null;
+  const widths = words.map(measure);
+  const gap = (right - left - widths.reduce((s, w) => s + w, 0)) / (words.length - 1);
+  // Ligne plus large que la place (police d'origine plus large) : espacement normal.
+  if (gap < measure(" ") * 0.5) return null;
+  let x = left + measure(line.slice(0, line.length - line.trimStart().length));
+  return words.map((text, k) => {
+    const at = x;
+    x += widths[k] + gap;
+    return { text, x: at };
+  });
 }
 
 /** Avance d'une espace absente de la police d'origine (texte espacé par positionnement). */
@@ -578,6 +601,10 @@ export async function paintEditedText(a: TextAnnotation, m: Matrix, res: DocReso
   const original = sizes.length ? sizes[Math.floor(sizes.length / 2)] : null;
   const size = original && Math.abs(original - a.size) < 0.3 ? original : a.size;
   const text: TextAnnotation = { ...a, size };
+  // Boîte d'une ligne : le texte n'est pas coupé (comme dans l'aperçu) ; paragraphe : il se
+  // réorganise dans la largeur de la boîte, à l'interligne d'origine.
+  const lineHeight = a.leading ?? size * LINE_HEIGHT;
+  const noWrap = Math.floor((a.rect.h - 2 * TEXT_PADDING + 0.01) / lineHeight) <= 1;
 
   // Ligne de base et début du texte d'origine, dans le repère de la boîte.
   let anchor: TextPaintOptions["anchor"];
@@ -592,7 +619,9 @@ export async function paintEditedText(a: TextAnnotation, m: Matrix, res: DocReso
       const top = Math.max(...pts.map((q) => q.p.y));
       const first = pts.filter((q) => q.p.y > top - size * 0.3).reduce((best, q) => (q.p.x < best.p.x ? q : best));
       if (first.p.y >= 0 && first.p.y <= a.rect.h && first.p.x >= -size && first.p.x <= a.rect.w) {
-        anchor = { y: first.p.y, x: a.align === "left" ? first.p.x : undefined };
+        // Paragraphe : sa marge gauche, sans le retrait éventuel de la première ligne.
+        const start = noWrap ? first.p.x : Math.max(0, Math.min(...pts.map((q) => q.p.x)));
+        anchor = { y: first.p.y, x: a.align === "left" || a.align === "justify" ? start : undefined };
       }
     }
   }
@@ -606,8 +635,6 @@ export async function paintEditedText(a: TextAnnotation, m: Matrix, res: DocReso
     font = originalFont(dominant, a.text, info.used.get(dominant), await res.font(a.font, a.bold, a.italic), res, sink);
   }
 
-  const lineHeight = size * LINE_HEIGHT;
-  const noWrap = Math.floor((a.rect.h - 2 * TEXT_PADDING + 0.01) / lineHeight) <= 1;
   const body = await textOps(text, res, sink, { font: font ?? undefined, background: covered, anchor, noWrap });
   return [pushGraphicsState(), concatTransformationMatrix(...m), ...body, popGraphicsState()];
 }

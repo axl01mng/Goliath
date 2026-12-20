@@ -15,6 +15,7 @@ import { KeyGrid } from "./KeyGrid";
 import { createCorrected } from "./gradeActions";
 import { answersOf } from "./read";
 import { readPage, releaseRead, type ReadPage } from "./readPages";
+import type { IdReading } from "./read";
 import { saveMcq, ScoreFields } from "./QcmDialog";
 import { lettersOf, mcqGrading, resizeKey, sameSheet, type Mcq } from "./score";
 import { BOX, boxAt } from "./sheet";
@@ -81,6 +82,22 @@ function Review({ sheet, mcq, marks, doubts, onToggle }: ReviewProps) {
   );
 }
 
+/** Numéro noirci par l'élève, à côté de son nom : d'où vient le nom, ou ce qui cloche. */
+function NumberBadge({ id, fromNumber, count }: { id: IdReading | null; fromNumber: boolean; count: number }) {
+  const t = useT();
+  if (!id || (id.value === null && !id.doubt)) return <span className="w-12" />;
+  const unknown = id.value !== null && id.value > count;
+  const warn = id.doubt || unknown;
+  const title = id.doubt ? t("qcm.numberDoubt") : unknown ? t("qcm.numberMissing", { n: id.value!, count }) : fromNumber ? t("qcm.fromNumber", { n: id.value! }) : undefined;
+  return (
+    <span title={title} className={cx("inline-flex w-12 shrink-0 items-center justify-center gap-0.5 rounded px-1 py-0.5 text-[11.5px] tabular-nums", warn ? "bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" : "text-[var(--text-muted)]")}>
+      {warn && <TriangleAlert size={11} aria-hidden="true" />}
+      {id.value === null ? "?" : `n° ${id.value}`}
+      {title && <span className="sr-only">{title}</span>}
+    </span>
+  );
+}
+
 export function QcmGradeDialog() {
   const t = useT();
   const ids = useId();
@@ -143,7 +160,19 @@ export function QcmGradeDialog() {
 
   const sheets = useMemo(() => read.sheets.filter((s) => spec && sameSheet(s.spec, spec)), [read.sheets, spec]);
   const pupils = useMemo(() => sheets.filter((s) => s.index !== keyPage), [sheets, keyPage]);
-  const names = useMemo(() => nameCopies(pupils.map((s) => ({ first: s.index, scanned: [s.index], pages: [s.index] })), list, chosen, inOrder), [pupils, list, chosen, inOrder]);
+  /** Noms trouvés grâce au numéro noirci sur la feuille ; un nom choisi à la main l'emporte. */
+  const numbered = useMemo(() => {
+    const found: Record<number, string> = {};
+    for (const s of pupils) {
+      const n = s.id?.value;
+      if (n && list[n - 1]) found[s.index] = list[n - 1];
+    }
+    return found;
+  }, [pupils, list]);
+  const names = useMemo(
+    () => nameCopies(pupils.map((s) => ({ first: s.index, scanned: [s.index], pages: [s.index] })), list, { ...numbered, ...chosen }, inOrder),
+    [pupils, list, numbered, chosen, inOrder],
+  );
 
   if (!tab) return null;
   const reading = read.done < count;
@@ -272,6 +301,7 @@ export function QcmGradeDialog() {
               className="scroll-thin w-full resize-y rounded-md border border-[var(--panel-border)] bg-[var(--app-bg)] px-2 py-1.5 text-[12.5px] leading-snug"
             />
             <p className="mb-2 text-[11.5px] leading-snug text-[var(--text-muted)]">{list.length ? t("stack.listCount", { n: list.length }) : t("stack.listHint")}</p>
+            {pupils.some((s) => s.id) && <p className="mb-2 text-[11.5px] leading-snug text-[var(--text-muted)]">{t("qcm.numberHint")}</p>}
             <label className="flex items-start gap-2">
               <input type="checkbox" checked={inOrder} onChange={(e) => setInOrder(e.target.checked)} className="mt-0.5 accent-accent-600" />
               {t("stack.inOrder")}
@@ -336,6 +366,7 @@ export function QcmGradeDialog() {
                         }}
                         className={cx(inputClass, "min-w-0 flex-1 px-2 font-medium", double && "border-amber-500")}
                       />
+                      <NumberBadge id={r.sheet.id} fromNumber={numbered[r.sheet.index] !== undefined && chosen[r.sheet.index] === undefined} count={list.length} />
                       <span className={cx("w-20 text-right tabular-nums", answered ? "font-semibold" : "text-[var(--text-muted)]")}>{answered ? `${points(r.totals.grade)} / ${points(r.totals.outOf)}` : "–"}</span>
                       <div className="flex w-28 justify-end">
                         {!answered ? (

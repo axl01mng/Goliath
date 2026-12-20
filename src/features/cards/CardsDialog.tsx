@@ -1,8 +1,8 @@
 /** Cartes de révision : paquets, écriture des cartes, séance de révision et impression. */
-import { ArrowLeft, Check, Layers, Pencil, Play, Plus, Printer, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, FileDown, FileUp, Layers, Pencil, Play, Plus, Printer, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
-import { stripPdfExtension } from "../../lib/bytes";
+import { basename, stripPdfExtension } from "../../lib/bytes";
 import { uid } from "../../lib/id";
 import { activeTab, toast, useApp } from "../../state/store";
 import { Button, cx, Dialog, IconButton, inputClass } from "../../components/ui";
@@ -10,8 +10,10 @@ import { cardsDocument } from "../export/client";
 import { fontFiles } from "../export/fontFiles";
 import { collectPassages, type Passage } from "../revision/collect";
 import { can } from "../security/access";
+import { backend } from "../system/backend";
 import { addGeneratedPdf } from "../system/documents";
 import { answered, cardFrom, dueCards, isReady, mergeCards, newCard, nextDay, nextQueue, shuffled, today, type Deck } from "./cards";
+import { parseCards, toAnki } from "./exchange";
 import { loadDecks, patchDeck, removeDeck, saveDeck, useDecks } from "./store";
 
 interface Study {
@@ -211,6 +213,35 @@ export function CardsDialog({ passages }: { passages?: Passage[] }) {
     }
   };
 
+  /** Paquet pour Anki : un fichier texte qu'Anki importe tel quel. */
+  const exportAnki = async (deck: Deck) => {
+    try {
+      const text = toAnki(deck.title, deck.cards.filter(isReady));
+      const path = await backend.exportFile(`${t("cards.ankiFileName", { name: deck.title || t("cards.heading") })}.txt`, new TextEncoder().encode(text), "text/plain");
+      if (path) toast("success", t("cards.ankiDone", { name: basename(path) }), { timeout: 12000 });
+    } catch (err) {
+      toast("error", t("error.generic", { message: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+
+  /** Cartes d'Anki ou d'un tableur : relues avant d'être gardées, un paquet du même nom est complété. */
+  const importCards = async () => {
+    try {
+      const file = await backend.importTextFile(["txt", "csv", "tsv"], t("cards.importFilter"), t("cards.importTitle"));
+      if (!file) return;
+      const { title, cards } = parseCards(file.text);
+      if (!cards.length) {
+        toast("error", t("cards.importEmpty", { name: file.name }), { timeout: 12000 });
+        return;
+      }
+      const name = (title ?? file.name).trim().slice(0, 120) || t("cards.heading");
+      const old = useDecks.getState().decks.find((d) => d.title === name);
+      setEdited({ id: old?.id ?? uid("d"), title: name, cards: mergeCards(old?.cards ?? [], cards) });
+    } catch (err) {
+      toast("error", t("error.generic", { message: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+
   const studied = study && decks.find((d) => d.id === study.deckId);
   const ready = edited?.cards.filter(isReady).length ?? 0;
   const keep = () => {
@@ -253,9 +284,13 @@ export function CardsDialog({ passages }: { passages?: Passage[] }) {
           </>
         ) : (
           <>
-            <Button variant="ghost" className="mr-auto" onClick={() => setEdited({ id: uid("d"), title: "", cards: [newCard()] })}>
+            <Button variant="ghost" onClick={() => setEdited({ id: uid("d"), title: "", cards: [newCard()] })}>
               <Plus size={15} aria-hidden="true" /> {t("cards.newDeck")}
             </Button>
+            <Button variant="ghost" title={t("cards.importHint")} onClick={() => void importCards()}>
+              <FileUp size={15} aria-hidden="true" /> {t("cards.import")}
+            </Button>
+            <span className="mr-auto" />
             {source && (
               <Button variant="primary" disabled={busy || !loaded} onClick={() => void fromDocument()}>
                 <Layers size={15} aria-hidden="true" /> <span className="max-w-72 truncate">{t("cards.fromDocument", { name: source.title })}</span>
@@ -292,6 +327,9 @@ export function CardsDialog({ passages }: { passages?: Passage[] }) {
                 </IconButton>
                 <IconButton label={t("cards.print")} disabled={busy || !deck.cards.some(isReady)} onClick={() => void print(deck)}>
                   <Printer size={15} />
+                </IconButton>
+                <IconButton label={t("cards.exportAnki")} disabled={!deck.cards.some(isReady)} onClick={() => void exportAnki(deck)}>
+                  <FileDown size={15} />
                 </IconButton>
                 <IconButton
                   label={t("cards.remove")}

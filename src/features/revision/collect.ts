@@ -101,7 +101,7 @@ export async function collectPassages(tab: Tab): Promise<Passage[]> {
     try {
       marks = [...own, ...(await fileMarkups(tab.id, page, toBase))];
       if (!marks.length) continue;
-      const content = await getPageText(tab.id, page);
+      const content = await getPageText(tab.id, page, tab.model.annotations);
       pieces = content.items as FontPiece[];
       families = content.styles;
     } catch (err) {

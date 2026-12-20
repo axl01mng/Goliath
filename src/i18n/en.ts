@@ -77,7 +77,7 @@ export const en: Record<MessageKey, string> = {
   "tool.hint.shape": "Drag on the page to draw the shape.",
   "tool.hint.text": "Click on the page to add text.",
   "tool.hint.editText":
-    "Click a piece of text or drag an area, then type the new text. When you save, the original text is removed from the file and replaced, in the original font if it has the characters.",
+    "Click a piece of text or drag an area, then type the new text. Clicking inside a paragraph takes all of it: the edited text rewraps within its width (Alt + click: only that part of the line). When you save, the original text is removed from the file and replaced, in the original font if it has the characters.",
   "tool.noTextSelected": "No text selected on this page.",
   "tool.editLocked": "This document uses a protection that Goliath does not support: it cannot be changed.",
 
@@ -105,7 +105,7 @@ export const en: Record<MessageKey, string> = {
   "props.bringFront": "Bring to front",
   "props.empty": "Choose a tool or select an annotation to edit its properties.",
   "props.editTextNote":
-    "When you save, the original text under the box is removed from the file and replaced with this text, on the same line. The background is only used for the preview.",
+    "When you save, the original text under the box is removed from the file and replaced with this text, in the same place; a paragraph rewraps within the width of the box. The text that follows does not move: a box that grows covers what is underneath. The background is only used for the preview.",
   "props.matchFont": "Original font when possible",
   "props.matchFontHint": "Reuses the document's font when it has all the characters; otherwise, the font chosen above.",
   "props.font.helvetica": "Sans serif (Helvetica)",
@@ -1421,4 +1421,85 @@ export const en: Record<MessageKey, string> = {
   "cards.back": "Back to the decks",
   "cards.fileName": "{name} (cards)",
   "cards.printNote": "Cards ready. Print double-sided, flipped on the long edge, then cut: the answer is on the back.",
+
+  // Palette de commandes
+  "palette.title": "Find a command",
+  "palette.placeholder": "Search for a command, a tab, a recent file…",
+  "palette.empty": "No command matches “{query}”.",
+  "palette.tab": "Open tab",
+  "palette.recentFile": "Recent file",
+  "palette.recentUsed": "Recently used",
+  "palette.hint": "↑ ↓ to choose, Enter to run, Esc to close",
+  "palette.results": "Commands",
+
+  // Sommaire (signets)
+  "outline.pageTitle": "Page {n}",
+  "outline.add": "Add a bookmark for the current view",
+  "outline.rename": "Rename bookmark",
+  "outline.retarget": "Point to the current view",
+  "outline.up": "Move up",
+  "outline.down": "Move down",
+  "outline.indent": "Indent (child of the previous bookmark)",
+  "outline.outdent": "Outdent",
+  "outline.delete": "Delete bookmark",
+  "outline.deleted": "Bookmark “{title}” deleted.",
+  "outline.titleLabel": "Bookmark title",
+  "outline.noTarget": "its page was deleted",
+  "outline.web": "Web link: {url}",
+  "outline.emptyEdit": "No bookmarks yet. Go to a page, then add one with the button below ({keys}).",
+
+  // Cartes : échange avec Anki et les tableurs
+  "cards.exportAnki": "Export for Anki",
+  "cards.ankiFileName": "{name} (Anki)",
+  "cards.ankiDone": "Cards exported: {name}. In Anki: File › Import, then choose this file.",
+  "cards.import": "Import…",
+  "cards.importHint": "Import cards: a file exported from Anki, or a two-column table (question, answer) saved as CSV",
+  "cards.importTitle": "Import cards (Anki, spreadsheet)",
+  "cards.importFilter": "Cards (text, CSV)",
+  "cards.importEmpty": "No cards found in “{name}”. Each line needs a question and its answer, separated by a tab, a semicolon or a comma.",
+
+  // Correction : partage entre collègues
+  "grading.share": "Share with colleagues",
+  "grading.shareExport": "Export rubrics and comments…",
+  "grading.shareExportHint": "Saves your kept rubrics and comments in a file to pass on (USB stick, email, school platform)",
+  "grading.shareImport": "Import rubrics or comments…",
+  "grading.shareImportHint": "Adds the rubrics and comments of a received file to yours, without replacing anything. A plain text list of comments (one per line) works too.",
+  "grading.shareFileName": "Rubrics and comments (Goliath)",
+  "grading.shareFilter": "Rubrics and comments",
+  "grading.shareDone": "File saved: {name}. Colleagues import it from their Grading panel.",
+  "grading.shareImported": "Added: {templates} rubric(s) and {remarks} comment(s).",
+  "grading.shareNothing": "“{name}” contains nothing you don't already have.",
+  "grading.shareUnreadable": "“{name}” is not a Goliath rubric file or a list of comments.",
+
+  // QCM : numéro de l'élève
+  "qcm.sheetNumber": "Number on the class list",
+  "qcm.sheetTens": "tens",
+  "qcm.sheetUnits": "units",
+  "qcm.fromNumber": "Name found from number {n} filled in on the sheet",
+  "qcm.numberMissing": "Number {n} filled in, but the list has only {count} student(s)",
+  "qcm.numberDoubt": "Number not clearly filled in on the sheet: please check",
+  "qcm.numberHint": "Students can fill in their number on the class list (order of the list below): their name is then found automatically.",
+
+  // Correction par compétences
+  "skills.title": "Skills",
+  "skills.empty": "Assess skills too (or only skills), on four levels: insufficient (I), fragile (F), satisfactory (S), very good (VG).",
+  "skills.add": "Add a skill",
+  "skills.name": "Skill {n}",
+  "skills.label": "Name of skill {n}",
+  "skills.levelOf": "Level: {name}",
+  "skills.level1": "Insufficient",
+  "skills.level2": "Fragile",
+  "skills.level3": "Satisfactory",
+  "skills.level4": "Very good",
+  "skills.place": "Place “{name}” on the page",
+  "skills.delete": "Remove “{name}”",
+
+  // Correction par compétences (suite)
+  "skills.count": "{n} skill(s)",
+
+  // Mode classe : compétences
+  "class.skills": "Skills achieved (satisfactory or very good): {list}",
+
+  // Texte justifié
+  "props.alignJustify": "Justify",
 };

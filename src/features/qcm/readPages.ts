@@ -2,7 +2,7 @@
 import type { PageModel, Point, Rotation } from "../../state/types";
 import { displaySize } from "../pages/pageOps";
 import { canvasBlob, pageCanvas } from "../viewer/pageImage";
-import { readSheet } from "./read";
+import { readSheet, type IdReading } from "./read";
 import { NAME_AREA, type SheetSpec } from "./sheet";
 
 export interface ReadPage {
@@ -12,6 +12,8 @@ export interface ReadPage {
   size: { w: number; h: number };
   spec: SheetSpec;
   ink: number[][];
+  /** Numéro noirci par l'élève (null : feuille sans grille). */
+  id: IdReading | null;
   /** Millimètres de la feuille → points de la page affichée. */
   at(p: Point): Point;
   image: string;
@@ -54,7 +56,7 @@ export async function readPage(tabId: string, source: PageModel, index: number):
   }
   const size = displaySize(page);
   const k = view.width / size.w;
-  const { toImage, spec, ink } = found;
+  const { toImage, spec, ink, id } = found;
   const at = (p: Point) => {
     const q = toImage(p);
     return { x: q.x / k, y: q.y / k };
@@ -66,7 +68,7 @@ export async function readPage(tabId: string, source: PageModel, index: number):
   strip.width = Math.max(1, Math.round(w));
   strip.height = Math.max(1, Math.round(h));
   strip.getContext("2d")!.drawImage(view.canvas, x0, y0, w, h, 0, 0, strip.width, strip.height);
-  return { index, page, size, spec, ink, at, strip: await urlOf(strip, 0.75), image: await urlOf(view.canvas, 0.72) };
+  return { index, page, size, spec, ink, id, at, strip: await urlOf(strip, 0.75), image: await urlOf(view.canvas, 0.72) };
 }
 
 export function releaseRead({ image, strip }: ReadPage) {

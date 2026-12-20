@@ -27,6 +27,7 @@
     "allow-backup-file",
     "allow-take-launch-files",
     "allow-export-file",
+    "allow-import-text-file",
     "allow-autosave-write",
     "allow-autosave-read",
     "allow-autosave-list",
@@ -50,6 +51,7 @@
     "allow-updater-configured",
     "allow-open-default-apps-settings",
     "allow-app-paths",
-    "allow-open-url"
+    "allow-open-url",
+    "allow-menu-catalog"
   ]
 }

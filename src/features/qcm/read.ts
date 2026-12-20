@@ -5,7 +5,7 @@
 import { binarize, blobs } from "../../lib/ink";
 import type { Point } from "../../state/types";
 import { projection, type Quad } from "../photos/scan";
-import { BOX, boxAt, CODE, codeCell, CORNERS, decodeSpec, type SheetSpec } from "./sheet";
+import { BOX, boxAt, CODE, codeCell, CORNERS, decodeSpec, ID_DIGITS, ID_GRID, idBoxAt, type SheetSpec } from "./sheet";
 
 export interface SheetReading {
   spec: SheetSpec;
@@ -15,6 +15,15 @@ export interface SheetReading {
   toImage(p: Point): Point;
   /** Part d'encre de chaque case, par question. */
   ink: number[][];
+  /** Numéro noirci par l'élève ; null : feuille sans grille de numéro. */
+  id: IdReading | null;
+}
+
+export interface IdReading {
+  /** Numéro dans la liste de la classe (1 à 99) ; null : rien de lisible. */
+  value: number | null;
+  /** Grille mal remplie (deux chiffres sur une rangée, trace légère) : à vérifier. */
+  doubt: boolean;
 }
 
 interface Image {
@@ -84,15 +93,15 @@ const INSET = 0.75;
 const GRID = 15;
 
 /** Part d'encre à l'intérieur d'une case. Le papier est jugé juste autour : une ombre ne compte pas. */
-function inkOf(image: Image, at: (p: Point) => Point, x: number, y: number): number {
+function inkOf(image: Image, at: (p: Point) => Point, x: number, y: number, size = BOX): number {
   const around: number[] = [];
   for (let k = 0; k <= 8; k++) {
-    const d = (k / 8) * (BOX + 2) - 1;
-    for (const p of [at({ x: x + d, y: y - 1 }), at({ x: x + d, y: y + BOX + 1 }), at({ x: x - 1, y: y + d }), at({ x: x + BOX + 1, y: y + d })]) around.push(sample(image, p.x, p.y));
+    const d = (k / 8) * (size + 2) - 1;
+    for (const p of [at({ x: x + d, y: y - 1 }), at({ x: x + d, y: y + size + 1 }), at({ x: x - 1, y: y + d }), at({ x: x + size + 1, y: y + d })]) around.push(sample(image, p.x, p.y));
   }
   const paper = around.sort((a, b) => a - b)[Math.floor(around.length * 0.7)];
   let dark = 0;
-  const inner = BOX - 2 * INSET;
+  const inner = size - 2 * INSET;
   for (let i = 0; i < GRID; i++) {
     for (let j = 0; j < GRID; j++) {
       const p = at({ x: x + INSET + ((i + 0.5) / GRID) * inner, y: y + INSET + ((j + 0.5) / GRID) * inner });
@@ -102,26 +111,56 @@ function inkOf(image: Image, at: (p: Point) => Point, x: number, y: number): num
   return dark / (GRID * GRID);
 }
 
-/** Le contour des cases est-il bien là où on l'attend ? Écarte les codes lus par hasard. */
-function outlined(image: Image, at: (p: Point) => Point, spec: SheetSpec): boolean {
+/** Les cases ont-elles bien un contour là où on l'attend ? */
+function framed(image: Image, at: (p: Point) => Point, boxes: Point[], size: number, outside: number): boolean {
   let seen = 0;
   let tried = 0;
-  for (let q = 0; q < spec.questions; q += Math.max(1, Math.floor(spec.questions / 6))) {
-    for (const c of [0, spec.choices - 1]) {
-      const { x, y } = boxAt(spec, q, c);
-      for (const [dx, dy] of [[BOX / 2, 0], [BOX / 2, BOX], [0, BOX / 2], [BOX, BOX / 2]]) {
-        const out = at({ x: x + dx + Math.sign(dx - BOX / 2) * 1.1, y: y + dy + Math.sign(dy - BOX / 2) * 1.1 });
-        const paper = sample(image, out.x, out.y);
-        const line = Math.min(...[-0.5, -0.25, 0, 0.25, 0.5].map((e) => {
-          const p = at({ x: x + dx + (dx === BOX / 2 ? 0 : e), y: y + dy + (dy === BOX / 2 ? 0 : e) });
-          return sample(image, p.x, p.y);
-        }));
-        tried++;
-        if (line < paper * 0.8) seen++;
-      }
+  const half = size / 2;
+  for (const { x, y } of boxes) {
+    for (const [dx, dy] of [[half, 0], [half, size], [0, half], [size, half]]) {
+      const out = at({ x: x + dx + Math.sign(dx - half) * outside, y: y + dy + Math.sign(dy - half) * outside });
+      const paper = sample(image, out.x, out.y);
+      const line = Math.min(...[-0.5, -0.25, 0, 0.25, 0.5].map((e) => {
+        const p = at({ x: x + dx + (dx === half ? 0 : e), y: y + dy + (dy === half ? 0 : e) });
+        return sample(image, p.x, p.y);
+      }));
+      tried++;
+      if (line < paper * 0.8) seen++;
     }
   }
   return seen >= tried * 0.7;
+}
+
+/** Le contour des cases des questions est-il là ? Écarte les codes lus par hasard. */
+function outlined(image: Image, at: (p: Point) => Point, spec: SheetSpec): boolean {
+  const boxes: Point[] = [];
+  for (let q = 0; q < spec.questions; q += Math.max(1, Math.floor(spec.questions / 6))) for (const c of [0, spec.choices - 1]) boxes.push(boxAt(spec, q, c));
+  return framed(image, at, boxes, BOX, 1.1);
+}
+
+/** Chiffre noirci sur une rangée de la grille du numéro. */
+function digitOf(shares: number[]): { digit: number | null; several: boolean; faint: boolean } {
+  const marked = shares.flatMap((s, d) => (s >= MARKED ? [d] : []));
+  return { digit: marked.length === 1 ? marked[0] : null, several: marked.length > 1, faint: shares.some((s) => s >= FAINT && s < MARKED) };
+}
+
+/** Numéro de l'élève ; null si la feuille n'a pas de grille (feuille plus ancienne). */
+function readId(image: Image, at: (p: Point) => Point): IdReading | null {
+  // Les cases du numéro sont rapprochées : le papier est cherché à mi-chemin de la suivante.
+  const probe = [0, 1].flatMap((row) => [0, 4, 9].map((digit) => idBoxAt(row, digit)));
+  if (!framed(image, at, probe, ID_GRID.box, (ID_GRID.pitch - ID_GRID.box) / 2)) return null;
+  const [tens, units] = [0, 1].map((row) =>
+    digitOf(Array.from({ length: ID_DIGITS }, (_, digit) => {
+      const { x, y } = idBoxAt(row, digit);
+      return inkOf(image, at, x, y, ID_GRID.box);
+    })),
+  );
+  const faint = tens.faint || units.faint;
+  // Rien de noirci : l'élève n'a pas rempli la grille.
+  if (units.digit === null && tens.digit === null && !units.several && !tens.several) return { value: null, doubt: faint };
+  if (units.several || tens.several || units.digit === null) return { value: null, doubt: true };
+  const value = (tens.digit ?? 0) * 10 + units.digit;
+  return { value: value || null, doubt: faint || !value };
 }
 
 /** Lit une feuille de réponses dans une image en niveaux de gris ; null s'il n'y en a pas. */
@@ -149,7 +188,7 @@ export function readSheet(gray: Uint8Array, W: number, H: number): SheetReading 
               const { x, y } = boxAt(spec, q, k);
               return inkOf(image, toImage, x, y);
             }));
-            return { spec, turn, toImage, ink };
+            return { spec, turn, toImage, ink, id: readId(image, toImage) };
           }
         }
       }

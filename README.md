@@ -34,7 +34,12 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   pages.
 - Panneau latéral : miniatures, sommaire (signets du PDF), pièces jointes (un PDF joint s'ouvre
   dans un onglet, les autres fichiers s'enregistrent sur l'ordinateur) et calques (on masque ou
-  affiche des parties des pages sans modifier le document).
+  affiche des parties des pages sans modifier le document ; les miniatures suivent).
+- **Sommaire modifiable** : Ctrl+B (Cmd+B sur macOS) ajoute un signet pour l'endroit affiché ; on
+  le renomme (F2), le déplace, le décale pour en faire un sous-signet, change sa destination ou le
+  supprime. Les signets sont enregistrés dans le PDF et lus par tous les lecteurs.
+- **Palette de commandes** (Ctrl+K, ou Cmd+K sur macOS) : on tape quelques lettres pour retrouver
+  une commande des menus, un onglet ouvert ou un fichier récent, avec son raccourci.
 - Zoom : ajuster à la largeur ou à la page, de 25 à 600 %, Ctrl + molette, zoom sur une zone ;
   outil Main pour déplacer la page ; aller à une page, première et dernière page.
 - Liens du PDF : un lien interne mène à sa destination, un lien externe demande une confirmation
@@ -88,11 +93,19 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   total calculé et arrondi, note et points posés sur la copie et mis à jour tout seuls,
   commentaires réutilisables d'une copie à l'autre, barèmes gardés pour toute la classe. Des
   tampons d'école (Vu, Très bien, À revoir…) complètent les autres.
+- **Évaluation par compétences** (panneau Correction) : à la place des points ou en plus, une liste
+  de compétences évaluées sur quatre niveaux (maîtrise insuffisante, fragile, satisfaisante, très
+  bonne), comme dans le livret scolaire. Le niveau se pose sur la copie, en couleur, et se met à
+  jour tout seul.
+- **Partager ses barèmes** : les barèmes (avec leurs compétences) et les commentaires réutilisables
+  s'enregistrent dans un fichier à donner à un collègue, qui l'importe sans perdre les siens. Une
+  simple liste de commentaires en texte s'importe aussi.
 - **Corriger une classe** (écran d'accueil, ou Fichier > Corriger une classe…) : on choisit le dossier
   des copies, un PDF par élève, et on passe de l'une à l'autre avec le même barème ; la copie
-  quittée est enregistrée. Le tableau de la classe montre l'avancement, la moyenne, la médiane et
-  les questions les moins réussies. Les notes s'enregistrent dans un fichier pour Excel, et les
-  copies à rendre dans un autre dossier.
+  quittée est enregistrée. Le tableau de la classe montre l'avancement, la moyenne, la médiane,
+  les questions les moins réussies et la part de la classe qui a acquis chaque compétence. Les
+  notes et niveaux s'enregistrent dans un fichier pour Excel, et les copies à rendre dans un autre
+  dossier.
 - **Séparer un paquet de copies** (Fichier > Séparer un paquet de copies…) : toutes les copies ont été
   numérisées dans un seul PDF. Goliath le découpe, par nombre de pages ou aux feuilles blanches,
   montre le haut de chaque copie et propose les noms d'après la liste de la classe ; corriger un
@@ -100,6 +113,8 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - **QCM corrigés automatiquement** (Outils > QCM) : Goliath crée une feuille de réponses à imprimer
   (jusqu'à 60 questions). Une fois les feuilles numérisées ou photographiées, il lit les cases,
   signale celles qui sont douteuses, compte les points et crée une copie corrigée par élève.
+  L'élève coche aussi son numéro dans la liste de la classe (dizaine et unité) : chaque copie est
+  rattachée à son nom sans rien saisir.
 - **Instruments de géométrie** (barre d'outils, ou Outils > Géométrie) : règle, équerre, rapporteur
   et compas à l'échelle de la feuille (1 cm à l'écran vaut 1 cm une fois la page imprimée en taille
   réelle). On les déplace et on les tourne à la souris, au doigt ou à deux doigts. Un trait commencé
@@ -118,7 +133,8 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - **Équations** (outil Texte > Équation…, ou touche Q) : la formule se tape comme au clavier (1/2
   donne une fraction, « racine » une racine), avec une palette de signes du collège au lycée, ou en
   LaTeX. Elle est dessinée en tracés : elle reste nette à toute taille et s'affiche partout. Un
-  double-clic la rouvre pour la modifier.
+  double-clic la rouvre pour la modifier. Son texte (« α² ≤ 1/2 ») est trouvé par la recherche,
+  dans Goliath comme dans les autres lecteurs, et se copie avec le reste de la page.
 - Images et signatures (dessinées ou importées), avec signatures enregistrées pour les réutiliser.
 - « Modifier le texte existant » : à l'enregistrement, le texte d'origine situé sous la boîte est
   **réellement retiré** du contenu de la page : il n'est plus affiché, sélectionnable ni trouvable,
@@ -127,6 +143,9 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
   caractères voulus (sinon, caractère par caractère, dans la police standard choisie). Le reste de
   la ligne ne bouge pas. Si aucun texte ne peut être retiré (page numérisée, police non prise en
   charge), le nouveau texte est posé sur un cache de la couleur du fond, et un message le signale.
+  Un clic dans un paragraphe le reprend en entier : le texte modifié se réorganise dans la largeur
+  du paragraphe, à son interligne, aligné à gauche ou justifié comme l'original (Alt + clic : seul
+  le morceau de ligne cliqué).
 - Marques pour les formulaires papier (coche, croix, point).
 - **Numéros de page, en-tête, pied de page et filigrane** (Outils > Pages) : les numéros suivent
   quand on ajoute, retire ou déplace des pages, et tout reste modifiable à la réouverture.
@@ -147,7 +166,8 @@ l'enregistre. **Aucun fichier n'est envoyé sur Internet.**
 - **Cartes de révision** (Outils > Cartes de révision…, ou écran d'accueil) : les passages surlignés
   deviennent des cartes question et réponse, que l'on corrige avant de les garder. Goliath les
   représente au bon moment : une carte sue revient après 1, 3, 7, 14, 30 puis 60 jours, une carte
-  ratée revient tout de suite. Elles s'impriment aussi en recto verso, à découper.
+  ratée revient tout de suite. Elles s'impriment aussi en recto verso, à découper. Un paquet
+  s'exporte pour Anki, et des cartes s'importent depuis Anki, Quizlet ou un tableur (CSV).
 - **Se tester** : les mots surlignés sont cachés dans le document, et on les découvre un par un
   (Espace : suivant, Maj+Espace : revenir). Le document n'est pas modifié.
 
@@ -338,6 +358,10 @@ Commandes utiles :
 ```sh
 npm test            # Vitest
 npm run test:rust   # cargo test sur l'espace de travail Rust
+
+# Test de bout en bout sur la vraie application (Windows) :
+npx tauri build --debug --no-bundle
+npm run test:e2e -- src-tauri/target/debug/Goliath.exe
 ```
 
 - **Vitest** couvre notamment l'export (fusion du calque d'édition avec pdf-lib, aplatissement,
@@ -345,6 +369,13 @@ npm run test:rust   # cargo test sur l'espace de travail Rust
   pivoter, dupliquer, supprimer, insérer, fusionner, découper, extraire, intervalles de pages),
   le caviardage (le contenu supprimé ne doit plus se trouver nulle part dans le fichier), la
   comparaison, la création de champs, le chiffrement et le placement du texte reconnu.
+- **Le test de bout en bout** (`scripts/e2e-smoke.mjs`) lance l'application compilée, avec un PDF
+  créé pour l'occasion, et la pilote au clavier et à la souris par le débogage de WebView2 :
+  affichage, recherche, palette de commandes, rotation et annulation, modification d'un
+  paragraphe, enregistrement, puis fermeture de la fenêtre. Le fichier enregistré est relu pour
+  vérifier ce qui a été écrit. Des captures d'écran et le journal de la console vont dans
+  `e2e-output/`. Goliath doit être fermé avant (une seule instance à la fois) ; le test ne laisse
+  pas de trace dans les fichiers récents ni dans les copies de secours.
 - **Les tests Rust** se trouvent principalement dans `src-tauri/crates/goliath-core` : lecture
   et validation des PDF, écriture atomique, refus des fichiers en lecture seule, copies de
   secours, sauvegarde automatique (dont le refus des chemins qui sortent du dossier), fichiers
@@ -434,7 +465,9 @@ demande (Aide > Rechercher des mises à jour). Il demande toujours confirmation 
 Deux workflows GitHub Actions sont fournis dans `.github/workflows/`.
 
 - **`ci.yml`** : à chaque push sur `main` et à chaque pull request, sur Windows et macOS. Il lance `npm ci`, la
-  vérification TypeScript, Vitest, la construction de l'interface et `cargo test`.
+  vérification TypeScript, Vitest, la construction de l'interface et `cargo test`. Un second job,
+  sous Windows, compile l'application et lance le test de bout en bout ; ses captures d'écran sont
+  jointes au résultat.
 - **`release.yml`** : à chaque tag `v*`. Il produit les installateurs de chaque version.
 
 Pour publier une version :
@@ -626,9 +659,12 @@ temporaire, puis remplacement.
 
 ## Limites connues
 
-- **Modifier le texte existant** remplace le texte dans la boîte, sans réorganiser le paragraphe :
-  un texte plus long n'est pas renvoyé à la ligne suivante du document et peut chevaucher la
-  suite. Le texte d'une image (page numérisée) ne peut pas être retiré : il est masqué par un
+- **Modifier le texte existant** réorganise le paragraphe dans sa largeur, mais pas le reste de la
+  page : un texte plus long agrandit la boîte vers le bas, qui recouvre alors ce qui suit (le
+  texte caché ainsi est retiré à l'enregistrement, comme dans l'aperçu). Le paragraphe est deviné
+  d'après la position des lignes : une mise en page inhabituelle peut le couper trop tôt (Alt +
+  clic, ou une zone tracée, permet alors de choisir soi-même). La police d'origine peut couper les
+  lignes un peu autrement que l'aperçu. Le texte d'une image (page numérisée) ne peut pas être retiré : il est masqué par un
   cache. Les polices verticales, les polices asiatiques à encodage prédéfini et le texte servant
   de masque de découpe ne sont pas modifiés de cette façon (même repli). Le nouveau texte est
   ajouté à la fin du contenu de la page, ce qui peut changer l'ordre de lecture pour les
@@ -662,7 +698,9 @@ temporaire, puis remplacement.
 - **Photos vers PDF** : une feuille dont un bord sort de la photo, ou posée sur un fond de la même
   couleur, n'est pas trouvée ; ses coins se placent alors à la main. Les photos HEIC des iPhone ne
   peuvent pas être lues sous Windows : il faut les convertir en JPEG.
-- **Équations** : le texte d'une équation ne peut pas être sélectionné ni recherché dans le PDF.
+- **Équations** : leur texte est une transcription simplifiée (« (a+b)/2 », « x² »), pas la mise en
+  page exacte : c'est ce que la recherche trouve, ce qui se copie et ce que la lecture à voix
+  haute prononce.
 - **Caviardage** : la recherche automatique peut manquer des informations, il faut relire le
   document. Une page dont un élément ne peut pas être nettoyé avec certitude est convertie en
   image.

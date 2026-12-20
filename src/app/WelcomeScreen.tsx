@@ -1,4 +1,4 @@
-import { Camera, Combine, FilePlus, FileText, FolderOpen, Keyboard, Layers, Users, X } from "lucide-react";
+import { Camera, Combine, FilePlus, FileText, FolderOpen, Keyboard, Layers, Search, Users, X } from "lucide-react";
 import { useT, formatDate } from "../i18n";
 import { usePrefs } from "../state/prefs";
 import { Button, Logo } from "../components/ui";
@@ -97,9 +97,14 @@ export function WelcomeScreen() {
         </section>
 
         <div className="mt-8 flex flex-col items-center gap-2 text-[12px] text-[var(--text-muted)]">
-          <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--text)]" onClick={() => runCommand("shortcuts")}>
-            <Keyboard size={14} aria-hidden="true" /> {t("welcome.shortcuts")} ({shortcutLabel("shortcuts")})
-          </button>
+          <div className="flex flex-wrap justify-center gap-x-5 gap-y-1">
+            <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--text)]" onClick={() => runCommand("command_palette")}>
+              <Search size={14} aria-hidden="true" /> {t("palette.title")} ({shortcutLabel("command_palette")})
+            </button>
+            <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--text)]" onClick={() => runCommand("shortcuts")}>
+              <Keyboard size={14} aria-hidden="true" /> {t("welcome.shortcuts")} ({shortcutLabel("shortcuts")})
+            </button>
+          </div>
           <p>{t("app.offline")}</p>
         </div>
       </div>

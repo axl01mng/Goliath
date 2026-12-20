@@ -1,13 +1,16 @@
 /** Correction de copies : modification du barème et pose des notes et commentaires sur la page. */
 import { t } from "../../i18n";
+import { basename } from "../../lib/bytes";
 import { rotatedSize } from "../../lib/geometry";
 import { usePrefs } from "../../state/prefs";
-import { getTab, toolStyle, useApp, type Placing } from "../../state/store";
+import { getTab, toast, toolStyle, useApp, type Placing } from "../../state/store";
 import type { Grading, PageModel, Point, StampAnnotation, TextAnnotation } from "../../state/types";
 import { addAnnotation, boxFromDisplayCorner, createTextBox, keepInPage, newAnnotationBase, uprightRotation } from "../annotations/actions";
 import { approxTextWidth, defaultStampSize } from "../annotations/stamps";
 import { CSS_FONT, LINE_HEIGHT, TEXT_PADDING, wrapText, type Measure } from "../export/text";
-import { emptyGrading, GRADE_COLOR, GRADE_STAMP, GRADE_TOTAL, gradeLabel, keptGrading, normalizeRemarks, widestGradeLabel, withGrading } from "./grading";
+import { backend } from "../system/backend";
+import { emptyGrading, gradeColor, GRADE_STAMP, GRADE_TOTAL, gradeLabel, keptGrading, normalizeRemarks, widestGradeLabel, withGrading } from "./grading";
+import { mergeRemarks, mergeTemplates, readShared, shareFile } from "./share";
 
 /** Modifie le barème (annulable) et les notes posées qui en dépendent. */
 export function updateGrading(tabId: string, recipe: (g: Grading) => Grading | undefined, coalesceKey?: string) {
@@ -71,7 +74,7 @@ export function gradeStamp(grading: Grading, page: PageModel, at: Point, target:
     preset: GRADE_STAMP,
     grade: target,
     label,
-    color: GRADE_COLOR,
+    color: gradeColor(grading, target),
     opacity: 1,
   };
 }
@@ -106,4 +109,37 @@ export function remarksOf(saved: string[] | null): string[] {
 
 export function saveRemarks(list: string[]) {
   usePrefs.getState().set({ remarks: normalizeRemarks(list) ?? [] });
+}
+
+/** Barèmes gardés et commentaires, dans un fichier à transmettre à un collègue. */
+export async function exportShared() {
+  const { gradingTemplates, remarks } = usePrefs.getState();
+  try {
+    const path = await backend.exportFile(`${t("grading.shareFileName")}.json`, new TextEncoder().encode(shareFile(gradingTemplates, remarks)), "application/json");
+    if (path) toast("success", t("grading.shareDone", { name: basename(path) }), { timeout: 12000 });
+  } catch (err) {
+    toast("error", t("error.generic", { message: err instanceof Error ? err.message : String(err) }));
+  }
+}
+
+/** Barèmes et commentaires reçus d'un collègue : ajoutés aux siens, sans rien remplacer. */
+export async function importShared() {
+  try {
+    const file = await backend.importTextFile(["json", "txt"], t("grading.shareFilter"), t("grading.shareImport"));
+    if (!file) return;
+    const shared = readShared(file.text);
+    if (!shared) {
+      toast("error", t("grading.shareUnreadable", { name: file.name }), { timeout: 12000 });
+      return;
+    }
+    const prefs = usePrefs.getState();
+    const templates = mergeTemplates(prefs.gradingTemplates, shared.templates);
+    const remarks = mergeRemarks(remarksOf(prefs.remarks), shared.remarks);
+    if (templates.added) prefs.set({ gradingTemplates: templates.list });
+    if (remarks.added) saveRemarks(remarks.list);
+    if (!templates.added && !remarks.added) toast("info", t("grading.shareNothing", { name: file.name }));
+    else toast("success", t("grading.shareImported", { templates: templates.added, remarks: remarks.added }), { timeout: 9000 });
+  } catch (err) {
+    toast("error", t("error.generic", { message: err instanceof Error ? err.message : String(err) }));
+  }
 }

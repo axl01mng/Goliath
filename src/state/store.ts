@@ -103,7 +103,8 @@ export type DialogState =
   | { type: "cards"; passages?: Passage[] }
   | { type: "decor" }
   | { type: "protect" }
-  | { type: "unlock"; tabId: string };
+  | { type: "unlock"; tabId: string }
+  | { type: "palette" };
 
 /** Mot de passe demandé pour un autre fichier, par-dessus la boîte de dialogue en cours. */
 export interface PasswordRequest {

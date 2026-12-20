@@ -105,6 +105,11 @@ export function ClassDialog() {
       {!waiting && stats.done > 1 && stats.hardest.length > 0 && (
         <p className="mb-1 text-[var(--text-muted)]">{t("class.hardest", { list: stats.hardest.map((r) => `${r.label} (${percent(r.rate!)})`).join(", ") })}</p>
       )}
+      {!waiting && stats.skills.some((k) => k.rate !== null) && (
+        <p className="mb-1 text-[var(--text-muted)]">
+          {t("class.skills", { list: stats.skills.flatMap((k) => (k.rate === null ? [] : [`${k.label} (${percent(k.rate)})`])).join(", ") })}
+        </p>
+      )}
       {!waiting && !scheme && <p className="mb-1 text-[var(--text-muted)]">{t("class.noScheme")}</p>}
       {!waiting && copies.length === 1 && (
         <p className="mb-1 text-[var(--text-muted)]">

@@ -71,7 +71,7 @@ export function QcmDialog() {
     try {
       const title = mcq.title.trim() || t("qcm.untitled");
       saveMcq({ ...mcq, title });
-      const bytes = await mcqDocument(mcq, { title, name: t("qcm.sheetName"), group: t("qcm.sheetGroup"), how: t("qcm.sheetHow") }, await fontFiles());
+      const bytes = await mcqDocument(mcq, { title, name: t("qcm.sheetName"), group: t("qcm.sheetGroup"), how: t("qcm.sheetHow"), number: t("qcm.sheetNumber"), tens: t("qcm.sheetTens"), units: t("qcm.sheetUnits") }, await fontFiles());
       await addGeneratedPdf(bytes, `${title}.pdf`, insert && open ? open.id : null);
       close();
       toast("success", t("qcm.created"), { timeout: 9000 });

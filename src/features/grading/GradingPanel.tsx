@@ -2,17 +2,17 @@
  * Panneau de correction de copies : barème et total, barèmes gardés d'une copie à l'autre, et
  * commentaires réutilisables à poser sur la page.
  */
-import { Ellipsis, MapPin, Pencil, Plus, Trash } from "lucide-react";
+import { Ellipsis, FileDown, FileUp, MapPin, Pencil, Plus, Trash } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n";
 import { usePrefs } from "../../state/prefs";
 import { toast, useApp } from "../../state/store";
-import type { Grading, Tab } from "../../state/types";
+import type { Grading, SkillRow, Tab } from "../../state/types";
 import { MenuButton } from "../../components/Menu";
 import { Button, cx, IconButton, inputClass } from "../../components/ui";
 import { ClassBar } from "./ClassBar";
-import { remarksOf, samePlacing, saveRemarks, startPlacing, updateGrading } from "./actions";
-import { emptyGrading, formatPoints, fromTemplate, GRADE_STEPS, GRADE_TOTAL, gradingTotals, nextRow, parsePoints, toTemplate } from "./grading";
+import { exportShared, importShared, remarksOf, samePlacing, saveRemarks, startPlacing, updateGrading } from "./actions";
+import { emptyGrading, formatPoints, fromTemplate, GRADE_STEPS, GRADE_TOTAL, gradingTotals, nextRow, nextSkill, parsePoints, SKILL_COLORS, SKILL_LEVELS, SKILL_TARGET, skillCode, toTemplate } from "./grading";
 
 const heading = "text-[11.5px] font-semibold tracking-wide text-[var(--text-muted)] uppercase";
 const iconClass = "inline-flex h-6 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text)] disabled:opacity-35 dark:hover:bg-white/10";
@@ -242,6 +242,110 @@ function Scheme({ tab, grading }: { tab: Tab; grading: Grading }) {
   );
 }
 
+/** Compétences : un niveau de maîtrise chacune, posable sur la copie comme une note. */
+function Skills({ tab, grading }: { tab: Tab; grading: Grading }) {
+  const t = useT();
+  const lang = usePrefs((s) => s.language);
+  const placing = useApp((s) => s.placing);
+  const locked = tab.locked;
+  const skills = grading.skills ?? [];
+  const list = useRef<HTMLUListElement>(null);
+  const focusNew = useRef(false);
+
+  useEffect(() => {
+    if (!focusNew.current) return;
+    focusNew.current = false;
+    const labels = list.current?.querySelectorAll<HTMLInputElement>("[data-skill]");
+    labels?.[labels.length - 1]?.focus();
+  }, [skills.length]);
+
+  const patch = (id: string, change: Partial<SkillRow>, key?: string) =>
+    updateGrading(tab.id, (g) => ({ ...g, skills: (g.skills ?? []).map((s) => (s.id === id ? { ...s, ...change } : s)) }), key && `skill:${id}:${key}`);
+  const add = () => {
+    focusNew.current = true;
+    updateGrading(tab.id, (g) => ({ ...g, skills: [...(g.skills ?? []), nextSkill(g, (n) => t("skills.name", { n }))] }));
+  };
+  const remove = (id: string) =>
+    updateGrading(tab.id, (g) => {
+      const rest = (g.skills ?? []).filter((s) => s.id !== id);
+      const { skills: _gone, ...other } = g;
+      return rest.length ? { ...g, skills: rest } : other;
+    });
+
+  return (
+    <section aria-label={t("skills.title")} className="mt-5">
+      <h3 className={cx(heading, "mb-1.5")}>{t("skills.title")}</h3>
+      {skills.length === 0 ? (
+        <p className="mb-2 text-[12px] leading-relaxed text-[var(--text-muted)]">{t("skills.empty")}</p>
+      ) : (
+        <ul ref={list} className="mb-2 space-y-2.5">
+          {skills.map((skill, i) => {
+            const name = skill.label || t("skills.name", { n: i + 1 });
+            const target = SKILL_TARGET + skill.id;
+            const armed = samePlacing(placing, { kind: "grade", target });
+            return (
+              <li key={skill.id}>
+                <div className="flex items-center gap-1">
+                  <input
+                    data-skill
+                    aria-label={t("skills.label", { n: i + 1 })}
+                    value={skill.label}
+                    maxLength={200}
+                    title={skill.label}
+                    disabled={locked}
+                    onFocus={(e) => e.target.select()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onChange={(e) => patch(skill.id, { label: e.target.value }, "label")}
+                    className={cx(inputClass, "min-w-0 flex-1 text-[12.5px]")}
+                  />
+                  <button
+                    type="button"
+                    aria-label={t("skills.place", { name })}
+                    title={t("skills.place", { name })}
+                    aria-pressed={armed}
+                    disabled={locked}
+                    onClick={() => startPlacing(armed ? null : { kind: "grade", target })}
+                    className={cx(iconClass, armed && "bg-accent-100 text-accent-800 dark:bg-accent-900/60 dark:text-accent-200")}
+                  >
+                    <MapPin size={14} aria-hidden="true" />
+                  </button>
+                  <button type="button" aria-label={t("skills.delete", { name })} title={t("skills.delete", { name })} disabled={locked} onClick={() => remove(skill.id)} className={cx(iconClass, "-ml-1")}>
+                    <Trash size={13} aria-hidden="true" />
+                  </button>
+                </div>
+                <div role="group" aria-label={t("skills.levelOf", { name })} className="mt-1 grid grid-cols-4 gap-1">
+                  {SKILL_LEVELS.map((level) => {
+                    const on = skill.level === level;
+                    const color = SKILL_COLORS[level - 1];
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        aria-pressed={on}
+                        title={t(`skills.level${level}`)}
+                        aria-label={t(`skills.level${level}`)}
+                        disabled={locked}
+                        onClick={() => patch(skill.id, { level: on ? null : level })}
+                        style={on ? { background: color, borderColor: color, color: "#fff" } : { borderColor: color, color }}
+                        className="h-6 rounded border text-[11.5px] font-semibold disabled:opacity-40"
+                      >
+                        {skillCode(level, lang)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <Button onClick={add} disabled={locked} className="w-full">
+        <Plus size={14} aria-hidden="true" /> {t("skills.add")}
+      </Button>
+    </section>
+  );
+}
+
 /** Barèmes gardés dans les préférences, pour la copie suivante. */
 function Templates({ tab }: { tab: Tab }) {
   const t = useT();
@@ -264,7 +368,7 @@ function Templates({ tab }: { tab: Tab }) {
                 className="min-w-0 flex-1 px-2 py-1.5 text-left disabled:opacity-40"
               >
                 <span className="block truncate text-[12.5px]">{tpl.name}</span>
-                <span className="block text-[11.5px] text-[var(--text-muted)]">{t("grading.templateDetail", { n: tpl.rows.length, max: formatPoints(max, lang) })}</span>
+                <span className="block text-[11.5px] text-[var(--text-muted)]">{[tpl.rows.length ? t("grading.templateDetail", { n: tpl.rows.length, max: formatPoints(max, lang) }) : "", tpl.skills?.length ? t("skills.count", { n: tpl.skills.length }) : ""].filter(Boolean).join(" · ")}</span>
               </button>
               <button
                 type="button"
@@ -279,6 +383,25 @@ function Templates({ tab }: { tab: Tab }) {
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+/** Échange avec les collègues : barèmes gardés et commentaires, dans un fichier. */
+function Sharing() {
+  const t = useT();
+  const nothing = usePrefs((s) => !s.gradingTemplates.length && s.remarks === null);
+  return (
+    <section aria-label={t("grading.share")} className="mt-5 border-t border-[var(--panel-border)] pt-3">
+      <h3 className={cx(heading, "mb-1.5")}>{t("grading.share")}</h3>
+      <div className="flex flex-col gap-1">
+        <Button variant="ghost" className="justify-start" disabled={nothing} title={t("grading.shareExportHint")} onClick={() => void exportShared()}>
+          <FileDown size={14} aria-hidden="true" /> {t("grading.shareExport")}
+        </Button>
+        <Button variant="ghost" className="justify-start" title={t("grading.shareImportHint")} onClick={() => void importShared()}>
+          <FileUp size={14} aria-hidden="true" /> {t("grading.shareImport")}
+        </Button>
+      </div>
     </section>
   );
 }
@@ -416,7 +539,7 @@ export function GradingPanel({ tab }: { tab: Tab }) {
   const placing = useApp((s) => s.placing);
   const grading = tab.model.grading ?? emptyGrading();
   const [naming, setNaming] = useState<string | null>(null);
-  const started = grading.rows.length > 0;
+  const started = grading.rows.length > 0 || !!grading.skills?.length;
 
   const keep = () => {
     const name = naming?.trim();
@@ -450,8 +573,9 @@ export function GradingPanel({ tab }: { tab: Tab }) {
                 {
                   id: "clear",
                   label: t("grading.clear"),
-                  disabled: grading.rows.every((r) => r.points === null),
-                  onSelect: () => updateGrading(tab.id, (g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, points: null })) })),
+                  disabled: grading.rows.every((r) => r.points === null) && !grading.skills?.some((s) => s.level !== null),
+                  onSelect: () =>
+                    updateGrading(tab.id, (g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, points: null })), ...(g.skills ? { skills: g.skills.map((s) => ({ ...s, level: null })) } : {}) })),
                 },
                 { id: "remove", label: t("grading.remove"), separator: true, onSelect: () => updateGrading(tab.id, () => undefined) },
               ]}
@@ -486,8 +610,10 @@ export function GradingPanel({ tab }: { tab: Tab }) {
         )}
         <Scheme tab={tab} grading={grading} />
       </section>
+      <Skills tab={tab} grading={grading} />
       <Templates tab={tab} />
       <Remarks tab={tab} />
+      <Sharing />
     </div>
   );
 }

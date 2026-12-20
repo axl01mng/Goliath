@@ -35,6 +35,7 @@ import { PrintOptionsDialog } from "../features/export/PrintOptionsDialog";
 import { CompareDialog } from "../features/compare/CompareDialog";
 import { RedactApplyDialog, RedactResultDialog, RedactSearchDialog } from "../features/redact/RedactDialogs";
 import { localVoices } from "../features/viewer/readAloud";
+import { CommandPalette } from "../features/palette/CommandPalette";
 
 /** L'éditeur d'équations est lourd : il n'est chargé que si on l'ouvre. */
 const MathDialog = lazy(() => import("../features/math/MathDialog"));
@@ -639,5 +640,7 @@ export function DialogHost() {
       return <ProtectDialog />;
     case "unlock":
       return <UnlockDialog tabId={dialog.tabId} />;
+    case "palette":
+      return <CommandPalette />;
   }
 }

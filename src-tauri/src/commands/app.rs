@@ -1,7 +1,7 @@
 //! Commandes liées à l'application : fenêtres, impression, langue, mise à jour, fermeture.
 
 use super::files::CmdResult;
-use crate::menu::refresh_menu;
+use crate::menu::{catalog, refresh_menu, CatalogEntry};
 use crate::state::AppState;
 use crate::windows::{create_doc_window, start_quit};
 use goliath_core::{CoreError, ErrorCode};
@@ -49,6 +49,12 @@ pub async fn set_presenting<R: Runtime>(window: WebviewWindow<R>, on: bool) -> C
         let _ = window.show_menu();
     }
     result.map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))
+}
+
+/// Commandes du menu, dans la langue de l'interface : la palette de commandes (Ctrl+K) les propose.
+#[tauri::command]
+pub fn menu_catalog(state: State<'_, AppState>) -> Vec<CatalogEntry> {
+    catalog(&state.language())
 }
 
 #[tauri::command]

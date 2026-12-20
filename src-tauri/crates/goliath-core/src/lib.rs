@@ -5,7 +5,8 @@
 //! - [`autosave`] : stockage des sessions de travail pour la récupération après plantage ;
 //! - [`recent`] : liste des fichiers récents ;
 //! - [`names`] : noms de fichiers sûrs et chemins uniques ;
-//! - [`links`] : validation des liens externes (web, messagerie).
+//! - [`links`] : validation des liens externes (web, messagerie) ;
+//! - [`text`] : fichiers texte importés (cartes, barèmes).
 
 pub mod autosave;
 pub mod error;
@@ -14,6 +15,7 @@ pub mod links;
 pub mod names;
 pub mod pdf;
 pub mod recent;
+pub mod text;
 pub mod time;
 
 pub use error::{CoreError, ErrorCode};

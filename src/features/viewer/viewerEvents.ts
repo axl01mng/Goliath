@@ -1,4 +1,5 @@
 /** Demandes de navigation adressées à la visionneuse d'un onglet. */
+import type { NavPosition } from "../../state/types";
 
 export interface GoToRequest {
   tabId: string;
@@ -73,4 +74,20 @@ export function onAutoScroll(handler: (tabId: string, speed: number) => void): (
   };
   target.addEventListener("autoscroll", listener);
   return () => target.removeEventListener("autoscroll", listener);
+}
+
+/** Position de lecture de chaque visionneuse affichée (signets, reprise de lecture). */
+const positions = new Map<string, () => NavPosition>();
+
+/** Déclare la fonction qui donne la position de lecture d'un onglet ; renvoie de quoi la retirer. */
+export function providePosition(tabId: string, get: () => NavPosition): () => void {
+  positions.set(tabId, get);
+  return () => {
+    if (positions.get(tabId) === get) positions.delete(tabId);
+  };
+}
+
+/** Haut de la zone visible d'un onglet (page du modèle et hauteur relative), si sa visionneuse est affichée. */
+export function currentPosition(tabId: string): NavPosition | null {
+  return positions.get(tabId)?.() ?? null;
 }

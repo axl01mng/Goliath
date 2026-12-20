@@ -30,7 +30,7 @@ import {
 } from "./layout";
 import { PageView } from "./PageView";
 import { snapshotRegion } from "./snapshot";
-import { onAutoScroll, onGoTo, onNavigateHistory, onStepPages } from "./viewerEvents";
+import { onAutoScroll, onGoTo, onNavigateHistory, onStepPages, providePosition } from "./viewerEvents";
 
 interface Anchor {
   page: number;
@@ -296,6 +296,8 @@ export function Viewer({ tab }: { tab: Tab }) {
     const b = lay.boxes[page];
     return { page, fraction: clamp((el.scrollTop + 8 - b.top) / b.height, 0, 1) };
   }, [tab.id]);
+
+  useEffect(() => providePosition(tab.id, positionNow), [tab.id, positionNow]);
 
   /** Va à une position ; `record` la mémorise pour « vue précédente ». */
   const jump = useCallback(

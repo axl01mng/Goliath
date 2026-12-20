@@ -27,8 +27,20 @@ export const CORNERS = [
 export const CODE = { size: 3.4, pitch: 3.8, y: 13, bits: 24 };
 export const codeCell = (i: number) => ({ x: PAGE.w / 2 + (i - (CODE.bits - 1) / 2) * CODE.pitch, y: CODE.y });
 
-/** Bande où l'élève écrit son nom. */
+/** Bande où l'élève écrit son nom (et, sur les feuilles récentes, noircit son numéro). */
 export const NAME_AREA = { x: 20, y: 21, w: 170, h: 24 };
+
+/**
+ * Numéro de l'élève dans la liste de la classe : une rangée de dix cases pour les dizaines, une pour
+ * les unités, à droite du nom. Les feuilles plus anciennes n'en ont pas ; les cases des questions,
+ * elles, n'ont pas bougé.
+ */
+export const ID_GRID = { x: 131.5, y: 26.2, box: 4.2, pitch: 5.9, row: 7.6 };
+export const ID_DIGITS = 10;
+/** Coin haut gauche d'une case du numéro : rangée 0 (dizaines) ou 1 (unités), chiffre 0 à 9. */
+export const idBoxAt = (row: number, digit: number) => ({ x: ID_GRID.x + digit * ID_GRID.pitch, y: ID_GRID.y + row * ID_GRID.row });
+/** Fin des lignes d'écriture du nom et de la classe, avant la grille du numéro. */
+export const WRITE_END = 118;
 
 export const BOX = 5.2;
 const ROWS = 20;

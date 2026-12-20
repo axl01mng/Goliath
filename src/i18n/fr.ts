@@ -79,7 +79,7 @@ export const fr = {
   "tool.hint.shape": "Faites glisser sur la page pour tracer la forme.",
   "tool.hint.text": "Cliquez sur la page pour ajouter du texte.",
   "tool.hint.editText":
-    "Cliquez sur un texte ou tracez une zone, puis tapez le nouveau texte. À l'enregistrement, le texte d'origine est retiré du fichier et remplacé, dans la police d'origine si elle contient les caractères.",
+    "Cliquez sur un texte ou tracez une zone, puis tapez le nouveau texte. Un clic dans un paragraphe le reprend en entier : le texte modifié se réorganise dans sa largeur (Alt + clic : seulement ce morceau de ligne). À l'enregistrement, le texte d'origine est retiré du fichier et remplacé, dans la police d'origine si elle contient les caractères.",
   "tool.noTextSelected": "Aucun texte sélectionné sur cette page.",
   "tool.editLocked": "Ce document utilise une protection que Goliath ne gère pas : il ne peut pas être modifié.",
 
@@ -108,7 +108,7 @@ export const fr = {
   "props.bringFront": "Mettre au premier plan",
   "props.empty": "Choisissez un outil ou sélectionnez une annotation pour modifier ses propriétés.",
   "props.editTextNote":
-    "À l'enregistrement, le texte d'origine situé sous la boîte est retiré du fichier et remplacé par ce texte, sur la même ligne. Le fond ne sert qu'à l'aperçu.",
+    "À l'enregistrement, le texte d'origine situé sous la boîte est retiré du fichier et remplacé par ce texte, à la même place ; un paragraphe se réorganise dans la largeur de la boîte. Le texte qui suit ne se décale pas : une boîte agrandie recouvre ce qui est dessous. Le fond ne sert qu'à l'aperçu.",
   "props.matchFont": "Police d'origine si possible",
   "props.matchFontHint": "Réutilise la police du document quand elle contient tous les caractères ; sinon, la police choisie ci-dessus.",
   "props.font.helvetica": "Sans empattement (Helvetica)",
@@ -1445,6 +1445,87 @@ export const fr = {
   "cards.back": "Retour aux paquets",
   "cards.fileName": "{name} (cartes)",
   "cards.printNote": "Cartes prêtes. Imprimez-les en recto verso, retourné sur le bord long, puis découpez : la réponse est au dos.",
+
+  // Palette de commandes
+  "palette.title": "Rechercher une commande",
+  "palette.placeholder": "Rechercher une commande, un onglet, un fichier récent…",
+  "palette.empty": "Aucune commande ne correspond à « {query} ».",
+  "palette.tab": "Onglet ouvert",
+  "palette.recentFile": "Fichier récent",
+  "palette.recentUsed": "Récemment utilisée",
+  "palette.hint": "↑ ↓ pour choisir, Entrée pour lancer, Échap pour fermer",
+  "palette.results": "Commandes",
+
+  // Sommaire (signets)
+  "outline.pageTitle": "Page {n}",
+  "outline.add": "Ajouter un signet pour l'endroit affiché",
+  "outline.rename": "Renommer le signet",
+  "outline.retarget": "Faire viser l'endroit affiché",
+  "outline.up": "Monter",
+  "outline.down": "Descendre",
+  "outline.indent": "Décaler à droite (sous-signet du précédent)",
+  "outline.outdent": "Décaler à gauche",
+  "outline.delete": "Supprimer le signet",
+  "outline.deleted": "Signet « {title} » supprimé.",
+  "outline.titleLabel": "Titre du signet",
+  "outline.noTarget": "sa page a été supprimée",
+  "outline.web": "Lien web : {url}",
+  "outline.emptyEdit": "Aucun signet pour l'instant. Allez à une page, puis ajoutez-en un avec le bouton ci-dessous ({keys}).",
+
+  // Cartes : échange avec Anki et les tableurs
+  "cards.exportAnki": "Exporter pour Anki",
+  "cards.ankiFileName": "{name} (Anki)",
+  "cards.ankiDone": "Cartes exportées : {name}. Dans Anki : Fichier › Importer, puis choisissez ce fichier.",
+  "cards.import": "Importer…",
+  "cards.importHint": "Importer des cartes : fichier exporté d'Anki, ou tableau à deux colonnes (question, réponse) enregistré en CSV",
+  "cards.importTitle": "Importer des cartes (Anki, tableur)",
+  "cards.importFilter": "Cartes (texte, CSV)",
+  "cards.importEmpty": "Aucune carte trouvée dans « {name} ». Il faut une question et sa réponse par ligne, séparées par une tabulation, un point-virgule ou une virgule.",
+
+  // Correction : partage entre collègues
+  "grading.share": "Partager avec des collègues",
+  "grading.shareExport": "Exporter barèmes et commentaires…",
+  "grading.shareExportHint": "Enregistre vos barèmes gardés et vos commentaires dans un fichier à transmettre (clé USB, messagerie, ENT)",
+  "grading.shareImport": "Importer des barèmes ou commentaires…",
+  "grading.shareImportHint": "Ajoute les barèmes et commentaires d'un fichier reçu à vos listes, sans rien remplacer. Une liste de commentaires en texte (un par ligne) convient aussi.",
+  "grading.shareFileName": "Barèmes et commentaires (Goliath)",
+  "grading.shareFilter": "Barèmes et commentaires",
+  "grading.shareDone": "Fichier enregistré : {name}. Vos collègues l'importent depuis leur panneau Correction.",
+  "grading.shareImported": "Ajoutés : {templates} barème(s) et {remarks} commentaire(s).",
+  "grading.shareNothing": "« {name} » ne contient rien que vous n'ayez déjà.",
+  "grading.shareUnreadable": "« {name} » n'est pas un fichier de barèmes de Goliath, ni une liste de commentaires.",
+
+  // QCM : numéro de l'élève
+  "qcm.sheetNumber": "N° dans la liste de la classe",
+  "qcm.sheetTens": "dizaine",
+  "qcm.sheetUnits": "unité",
+  "qcm.fromNumber": "Nom trouvé grâce au n° {n} noirci sur la feuille",
+  "qcm.numberMissing": "N° {n} noirci, mais la liste n'a que {count} élève(s)",
+  "qcm.numberDoubt": "Numéro mal noirci sur la feuille : à vérifier",
+  "qcm.numberHint": "Les élèves peuvent noircir leur numéro dans la liste de la classe (ordre de la liste ci-dessous) : leur nom est alors trouvé tout seul.",
+
+  // Correction par compétences
+  "skills.title": "Compétences",
+  "skills.empty": "Évaluez aussi (ou seulement) des compétences, avec les niveaux du livret scolaire : maîtrise insuffisante (MI), fragile (MF), satisfaisante (MS), très bonne (TB).",
+  "skills.add": "Ajouter une compétence",
+  "skills.name": "Compétence {n}",
+  "skills.label": "Intitulé de la compétence {n}",
+  "skills.levelOf": "Niveau de maîtrise : {name}",
+  "skills.level1": "Maîtrise insuffisante",
+  "skills.level2": "Maîtrise fragile",
+  "skills.level3": "Maîtrise satisfaisante",
+  "skills.level4": "Très bonne maîtrise",
+  "skills.place": "Poser « {name} » sur la page",
+  "skills.delete": "Retirer « {name} »",
+
+  // Correction par compétences (suite)
+  "skills.count": "{n} compétence(s)",
+
+  // Mode classe : compétences
+  "class.skills": "Compétences acquises (maîtrise satisfaisante ou très bonne) : {list}",
+
+  // Texte justifié
+  "props.alignJustify": "Justifier",
 } as const;
 
 export type MessageKey = keyof typeof fr;

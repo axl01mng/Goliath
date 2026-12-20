@@ -15,6 +15,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Goliath",
         "width": 1280,
         "height": 860,

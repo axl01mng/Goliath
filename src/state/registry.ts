@@ -6,7 +6,8 @@
 import type { OptionalContentConfig, PDFDocumentProxy, PDFPageProxy, TextContent } from "../features/viewer/pdfjs";
 import type { PdfSecurity } from "../features/security/security";
 import { OCR_FONT, OCR_STYLE, ocrTextItems } from "../features/ocr/layout";
-import type { ImageAsset, OcrText, PageModel } from "./types";
+import { MATH_FONT, MATH_STYLE, mathTextItems, pageEquations } from "../features/math/textItems";
+import type { Annotation, ImageAsset, OcrText, PageModel } from "./types";
 
 export interface Source {
   key: string;
@@ -116,8 +117,22 @@ export function getTextContent(tabId: string, sourceKey: string, index: number):
 
 const recognized = new WeakMap<OcrText, Promise<TextContent>>();
 
-/** Texte d'une page du modèle : celui du fichier, suivi du texte reconnu par Goliath. */
-export function getPageText(tabId: string, page: PageModel): Promise<TextContent> {
+/**
+ * Texte d'une page du modèle : celui du fichier, suivi du texte reconnu par Goliath, puis de celui
+ * des équations posées sur la page (`annotations` : celles du document).
+ */
+export function getPageText(tabId: string, page: PageModel, annotations?: readonly Annotation[]): Promise<TextContent> {
+  const equations = pageEquations(annotations, page.id);
+  const text = fileAndOcrText(tabId, page);
+  if (!equations.length) return text;
+  return text.then((content) => ({
+    ...content,
+    items: [...content.items, ...mathTextItems(equations, page)],
+    styles: { ...content.styles, [MATH_FONT]: MATH_STYLE },
+  }));
+}
+
+function fileAndOcrText(tabId: string, page: PageModel): Promise<TextContent> {
   const native = page.source ? getTextContent(tabId, page.source, page.index) : Promise.resolve<TextContent>({ items: [], styles: {}, lang: null });
   const { ocr } = page;
   if (!ocr) return native;

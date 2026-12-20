@@ -2,13 +2,13 @@
  * Panneau de propriétés : couleur, épaisseur, police… de l'outil actif ou des annotations
  * sélectionnées.
  */
-import { BringToFront, Copy, Info, Radical, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash } from "lucide-react";
+import { BringToFront, Copy, Info, Radical, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart, Trash } from "lucide-react";
 import type { ReactNode } from "react";
 import { t as translate, useT, type MessageKey } from "../../i18n";
 import { HIGHLIGHT_PALETTE, PALETTE } from "../../lib/color";
 import { usePrefs } from "../../state/prefs";
 import { setToolStyle, toolStyle, useApp } from "../../state/store";
-import type { Annotation, FontFamily, LengthUnit, MeasureScale, Tab, TextAlign, Tool, ToolStyle } from "../../state/types";
+import type { Annotation, BoxAlign, FontFamily, LengthUnit, MeasureScale, Tab, Tool, ToolStyle } from "../../state/types";
 import { Button, ColorPicker, cx, IconButton, inputClass, PropertyRow as Row } from "../../components/ui";
 import { FieldProperties } from "../forms/FieldProperties";
 import { mathSize, openMath, resizeMath } from "../math/actions";
@@ -120,7 +120,7 @@ function fieldsFor(a: Annotation): Field[] {
   }
 }
 
-type Values = Partial<ToolStyle> & { align?: TextAlign; background?: string | null; noteText?: string; comment?: string; matchFont?: boolean };
+type Values = Partial<ToolStyle> & { align?: BoxAlign; background?: string | null; noteText?: string; comment?: string; matchFont?: boolean };
 
 function ScaleEditor({ scale, onChange }: { scale: MeasureScale; onChange: (scale: MeasureScale) => void }) {
   const t = useT();
@@ -306,6 +306,9 @@ function Editor({ fields, values, onChange, highlight }: { fields: Field[]; valu
               </IconButton>
               <IconButton label={t("props.alignRight")} active={values.align === "right"} onClick={() => onChange({ align: "right" }, "align")}>
                 <TextAlignEnd size={16} />
+              </IconButton>
+              <IconButton label={t("props.alignJustify")} active={values.align === "justify"} onClick={() => onChange({ align: "justify" }, "align")}>
+                <TextAlignJustify size={16} />
               </IconButton>
             </>
           )}

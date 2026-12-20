@@ -1,5 +1,6 @@
 # Vérifications à chaque push et pull request : types, tests unitaires (Vitest), build de
-# l'interface et tests Rust des commandes de fichiers, sous Windows et macOS.
+# l'interface et tests Rust des commandes de fichiers, sous Windows et macOS ; puis un test de
+# bout en bout sur la vraie application Windows.
 name: CI
 
 on:
@@ -46,3 +47,39 @@ jobs:
 
       - name: Tests Rust (commandes de fichiers)
         run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
+
+  # Test de fumée sur la vraie application Windows : compilée avec son interface embarquée, puis
+  # pilotée au clavier via le débogage de WebView2 (ouverture, recherche, palette, rotation,
+  # annulation, enregistrement relu avec pdf-lib, fermeture). Voir scripts/e2e-smoke.mjs.
+  e2e:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Build de l'application (debug, interface embarquée)
+        run: npx tauri build --debug --no-bundle
+
+      - name: Test de bout en bout
+        run: node scripts/e2e-smoke.mjs src-tauri/target/debug/goliath.exe e2e-output
+
+      - name: Captures et console
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-output
+          path: e2e-output
+          if-no-files-found: ignore

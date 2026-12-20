@@ -17,6 +17,7 @@ const COMMANDS: &[&str] = &[
     "backup_file",
     "take_launch_files",
     "export_file",
+    "import_text_file",
     // Sauvegarde automatique
     "autosave_write",
     "autosave_read",
@@ -44,6 +45,7 @@ const COMMANDS: &[&str] = &[
     "open_default_apps_settings",
     "app_paths",
     "open_url",
+    "menu_catalog",
 ];
 
 fn main() {

@@ -96,6 +96,8 @@ pub fn run() {
 
             menu::refresh_menu(app.handle());
             app.on_menu_event(|app, event| windows::handle_menu_event(app, event.id().as_ref()));
+            // Fenêtre principale créée ici (et non d'office) pour lui donner le fond du thème.
+            windows::create_main_window(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -148,6 +150,7 @@ pub fn run() {
             files::backup_file,
             files::take_launch_files,
             files::export_file,
+            files::import_text_file,
             autosave::autosave_write,
             autosave::autosave_read,
             autosave::autosave_list,
@@ -172,6 +175,7 @@ pub fn run() {
             app_cmd::open_default_apps_settings,
             app_cmd::app_paths,
             app_cmd::open_url,
+            app_cmd::menu_catalog,
         ])
         .build(tauri::generate_context!())
         .expect("impossible de démarrer Goliath");

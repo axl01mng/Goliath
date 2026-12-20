@@ -19,6 +19,8 @@ import { exportPdf, type ExportInput } from "./exportPdf";
 import { BASELINE_OFFSET, TEXT_PADDING } from "./text";
 import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, parseEdits, stripGoliathEdits } from "./goliathData";
 import { runJob, type SplitResult } from "./jobs";
+import { textRuns } from "./mathText";
+import { Encodings } from "@pdf-lib/standard-fonts";
 
 const PNG = makePng(24, 16);
 
@@ -447,6 +449,46 @@ describe("exportPdf — équations", () => {
     expect(restored).toMatchObject([{ id: "eq", latex: "\\frac{1}{2}", box: annotations[0].type === "math" ? annotations[0].box : null }]);
   });
 
+  it("écrit le texte de l'équation, lisible par tous les lecteurs, sans l'accumuler", async () => {
+    const latex = "\\alpha^2\\leq\\frac{1}{2}";
+    const compact = async (bytes: Uint8Array) => (await pageTexts(bytes))[0].replace(/\s/g, "");
+    const src = await makePdf(1);
+    const base = await modelFor(src);
+    const first = (await exportPdf(input({ base: src }, { ...base, annotations: [equation(base.pages[0].id, { latex })] }))).bytes;
+    expect(await compact(first)).toBe("Page1α²≤1/2");
+    const [annots] = await pageAnnotations(first);
+    expect(annots[0].contentsObj.str).toBe("α² ≤ 1/2");
+    // Réouverture : le texte part avec l'équation, et revient une seule fois à l'enregistrement suivant.
+    const opened = (await stripGoliathEdits(first))!;
+    expect(await compact(opened.bytes)).toBe("Page1");
+    const reopened = await modelFor(opened.bytes);
+    const again = (await exportPdf(input({ base: opened.bytes }, { ...reopened, annotations: [equation(reopened.pages[0].id, { latex })] }))).bytes;
+    expect(await compact(again)).toBe("Page1α²≤1/2");
+  });
+
+  it("garde le texte d'une équation aplatie", async () => {
+    const src = await makePdf(1);
+    const base = await modelFor(src);
+    const { bytes } = await exportPdf(input({ base: src }, { ...base, annotations: [equation(base.pages[0].id, { latex: "x\\in\\mathbb{R}" })] }, { options: { flatten: true } }));
+    expect((await pageTexts(bytes))[0].replace(/\s/g, "")).toBe("Page1x∈R");
+    expect(await stripGoliathEdits(bytes)).toBeNull();
+  });
+
+  it("choisit la police de chaque signe : Helvetica, Symbol ou un équivalent", () => {
+    const plain = new Set(Encodings.WinAnsi.supportedCodePoints);
+    const symbol = new Set(Encodings.Symbol.supportedCodePoints);
+    expect(textRuns("x² ∈ ℝ", plain, symbol)).toEqual([
+      { symbol: false, text: "x² " },
+      { symbol: true, text: "∈" },
+      { symbol: false, text: " R" },
+    ]);
+    expect(textRuns("∛8", plain, symbol)).toEqual([
+      { symbol: false, text: "3" },
+      { symbol: true, text: "√" },
+      { symbol: false, text: "8" },
+    ]);
+  });
+
   it("écarte une équation au contenu suspect", async () => {
     const file = (a: object) => new TextEncoder().encode(JSON.stringify({ format: "goliath-edits", version: 1, annotations: [{ ...a, pageIndex: 0 }], assets: {} }));
     const read = (over: object) => parseEdits(file(equation("p", over)))?.annotations.length;
@@ -653,5 +695,53 @@ describe("exportPdf — modification réelle du texte d'origine", () => {
     const { bytes, warnings } = await exportPdf(input({ base: src }, { ...model, annotations: [annotation] }));
     expect(warnings).toEqual([]);
     expect((await pageTexts(bytes))[0]).not.toContain("le monde");
+  });
+
+  it("un paragraphe modifié se réorganise dans sa largeur, à l'interligne d'origine", async () => {
+    const { listGlyphs } = await import("./textEdit");
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont("Helvetica");
+    const page = doc.addPage([400, 400]);
+    const original = ["Le chat dort sur le tapis", "rouge du salon depuis ce", "matin."];
+    original.forEach((line, i) => page.drawText(line, { x: 40, y: 300 - i * 15, size: 12, font }));
+    const src = await doc.save();
+    const model = await modelFor(src);
+    const width = Math.max(...original.map((l) => font.widthOfTextAtSize(l, 12)));
+    const text = "Le chien joue dans le jardin avec une balle bleue presque toute la journée.";
+    for (const align of ["left", "justify"] as const) {
+      const box = edited(model.pages[0].id, 40, 40 + width, 100, text, { size: 12, leading: 15, align, rect: { x: 37, y: 86, w: width + 6, h: 3 * 15 + 4 } });
+      const { bytes, warnings } = await exportPdf(input({ base: src }, { ...model, annotations: [box] }));
+      expect(warnings).toEqual([]);
+      const glyphs = listGlyphs((await PDFDocument.load(bytes)).getPage(0));
+      expect(glyphs.map((g) => g.text).join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+      // Lignes à 300, 285, 270… comme le paragraphe d'origine, toutes à la marge gauche.
+      const rows = [...new Set(glyphs.map((g) => Math.round(g.origin.y)))];
+      expect(rows.length).toBeGreaterThan(3);
+      rows.forEach((y, i) => expect(y).toBe(300 - i * 15));
+      for (const y of rows) expect(glyphs.find((g) => Math.round(g.origin.y) === y)!.origin.x).toBeCloseTo(40, 0);
+      // Justifié : toutes les lignes sauf la dernière finissent à la marge droite de la boîte.
+      const ends = rows.map((y) => {
+        const last = glyphs.filter((g) => Math.round(g.origin.y) === y && g.text.trim()).at(-1)!;
+        return last.origin.x + font.widthOfTextAtSize(last.text, 12);
+      });
+      const right = 37 + width + 6 - TEXT_PADDING;
+      for (const end of ends) expect(end).toBeLessThanOrEqual(right + 0.5);
+      if (align === "justify") for (const end of ends.slice(0, -1)) expect(end).toBeCloseTo(right, 0);
+      else expect(ends.slice(0, -1).some((end) => right - end > 2)).toBe(true);
+    }
+  });
+});
+
+describe("lignes justifiées", () => {
+  it("répartit l'espace entre les mots, sauf s'il n'y a qu'un mot ou pas de place", async () => {
+    const { justifiedWords } = await import("./painter");
+    const measure = (s: string) => s.length * 5;
+    expect(justifiedWords("ab cd ef", 10, 110, measure)).toEqual([
+      { text: "ab", x: 10 },
+      { text: "cd", x: 55 },
+      { text: "ef", x: 100 },
+    ]);
+    expect(justifiedWords("seul", 0, 100, measure)).toBeNull();
+    expect(justifiedWords("trop de mots ici", 0, 40, measure)).toBeNull();
   });
 });

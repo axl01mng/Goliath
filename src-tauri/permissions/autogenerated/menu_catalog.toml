@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-menu-catalog"
+description = "Enables the menu_catalog command without any pre-configured scope."
+commands.allow = ["menu_catalog"]
+
+[[permission]]
+identifier = "deny-menu-catalog"
+description = "Denies the menu_catalog command without any pre-configured scope."
+commands.deny = ["menu_catalog"]

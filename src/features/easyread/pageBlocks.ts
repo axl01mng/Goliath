@@ -26,7 +26,7 @@ export async function pageBlocks(tabId: string, pageIndex: number): Promise<Bloc
   let blocks: Block[] = [];
   if (page.kind === "pdf" && page.source) {
     try {
-      const content = await getPageText(tabId, page);
+      const content = await getPageText(tabId, page, model.annotations);
       blocks = textBlocks(content.items as TextPiece[], page.view as [number, number, number, number]);
     } catch {
       /* page illisible : seuls les textes ajoutés sont repris */

@@ -34,7 +34,7 @@ export async function pageText(tabId: string, pageIndex: number): Promise<string
   const page = getTab(tabId)?.model.pages[pageIndex];
   if (!page || page.kind !== "pdf" || !page.source) return "";
   try {
-    const content = await getPageText(tabId, page);
+    const content = await getPageText(tabId, page, getTab(tabId)?.model.annotations);
     return joinTextItems(content.items as TextItemLike[]);
   } catch {
     return "";

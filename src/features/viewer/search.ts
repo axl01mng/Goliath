@@ -130,7 +130,7 @@ export async function runSearch(tabId: string) {
     if (page.kind !== "pdf" || !page.source) continue;
     let items: TextPiece[];
     try {
-      const content = await getPageText(tabId, page);
+      const content = await getPageText(tabId, page, tab.model.annotations);
       items = content.items.map((it) => ("str" in it ? { str: it.str, hasEOL: it.hasEOL } : { str: "" }));
     } catch {
       continue;

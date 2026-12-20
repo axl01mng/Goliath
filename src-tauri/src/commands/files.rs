@@ -337,3 +337,46 @@ pub async fn export_file<R: Runtime>(
     core_io::atomic_write(&path, bytes)?;
     Ok(Some(to_string(&path)))
 }
+
+/// Fichier texte choisi pour un import (cartes, barème) : son nom et son contenu.
+#[derive(serde::Serialize)]
+pub struct ImportedText {
+    name: String,
+    text: String,
+}
+
+/// Choix et lecture d'un fichier texte à importer. Le fichier n'est lu qu'ici, une fois, et
+/// n'entre pas dans les chemins autorisés : il n'en reste rien de lisible par la page ensuite.
+#[tauri::command]
+pub async fn import_text_file<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    title: Option<String>,
+    filter_name: String,
+    extensions: Vec<String>,
+) -> CmdResult<Option<ImportedText>> {
+    let extensions: Vec<String> = extensions
+        .into_iter()
+        .filter(|e| !e.is_empty() && e.len() <= 16 && e.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .take(8)
+        .flat_map(|e| [e.to_ascii_lowercase(), e.to_ascii_uppercase()])
+        .collect();
+    let refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let mut dialog = app.dialog().file().set_parent(&window);
+    if !refs.is_empty() {
+        dialog = dialog.add_filter(filter_name, &refs);
+    }
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    let Some(file) = dialog.blocking_pick_file() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))?;
+    let text = tauri::async_runtime::spawn_blocking({
+        let path = path.clone();
+        move || goliath_core::text::read_text(&path)
+    })
+    .await
+    .map_err(|e| CoreError::new(ErrorCode::Io, e.to_string()))??;
+    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(Some(ImportedText { name, text }))
+}

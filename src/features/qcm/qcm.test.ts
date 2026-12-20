@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { projection, type Quad } from "../photos/scan";
 import { answersOf, readSheet } from "./read";
 import { freeId, mcqGrading, normalizeMcqs, parseKey, pointsFor, type Mcq } from "./score";
-import { BOX, boxAt, CODE, codeCell, CORNERS, decodeSpec, encodeSpec, MARK, PAGE, type SheetSpec } from "./sheet";
+import { BOX, boxAt, CODE, codeCell, CORNERS, decodeSpec, encodeSpec, ID_DIGITS, ID_GRID, idBoxAt, MARK, NAME_AREA, PAGE, WRITE_END, type SheetSpec } from "./sheet";
 
 type Draw = "cross" | "tick" | "fill" | "faint";
+/** Feuille plus ancienne : sans grille de numéro. */
+let withGrid = true;
 /** Luminosité de la feuille en un point (mm), avec les réponses d'un élève : dessinée une fois, à 8 points par mm. */
 function sheetColor(spec: SheetSpec, marks: Map<string, Draw>) {
   const K = 8;
@@ -20,6 +22,7 @@ function sheetColor(spec: SheetSpec, marks: Map<string, Draw>) {
     const b = boxAt(spec, q, c);
     paint(b.x - 1, b.y - 1, b.x + BOX + 1, b.y + BOX + 1);
   }
+  paint(ID_GRID.x - 1, ID_GRID.y - 1, idBoxAt(1, ID_DIGITS - 1).x + ID_GRID.box + 1, idBoxAt(1, 0).y + ID_GRID.box + 1);
   return (x: number, y: number) => (x < 0 || y < 0 || x >= PAGE.w || y >= PAGE.h ? 90 : pixels[Math.floor(y * K) * w + Math.floor(x * K)]);
 }
 
@@ -29,13 +32,15 @@ function exactColor(spec: SheetSpec, marks: Map<string, Draw>) {
     const t = Math.max(0, Math.min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / ((x2 - x1) ** 2 + (y2 - y1) ** 2)));
     return Math.hypot(x - x1 - t * (x2 - x1), y - y1 - t * (y2 - y1)) < r;
   };
-  const boxes = Array.from({ length: spec.questions * spec.choices }, (_, i) => ({ ...boxAt(spec, Math.floor(i / spec.choices), i % spec.choices), mark: marks.get(`${Math.floor(i / spec.choices)}-${i % spec.choices}`) }));
+  const boxes = Array.from({ length: spec.questions * spec.choices }, (_, i) => ({ ...boxAt(spec, Math.floor(i / spec.choices), i % spec.choices), size: BOX, mark: marks.get(`${Math.floor(i / spec.choices)}-${i % spec.choices}`) }));
+  if (withGrid) for (let row = 0; row < 2; row++) for (let d = 0; d < ID_DIGITS; d++) boxes.push({ ...idBoxAt(row, d), size: ID_GRID.box, mark: marks.get(`id${row}-${d}`) });
   return (x: number, y: number): number => {
     if (x < 0 || y < 0 || x > PAGE.w || y > PAGE.h) return 90;
     for (const c of CORNERS) if (Math.abs(x - c.x) < MARK / 2 && Math.abs(y - c.y) < MARK / 2) return 20;
     if (Math.abs(y - CODE.y) < CODE.size / 2) for (let i = 0; i < CODE.bits; i++) if (bits[i] && Math.abs(x - codeCell(i).x) < CODE.size / 2) return 20;
     for (const b of boxes) {
-      const [u, v] = [x - b.x, y - b.y];
+      const S = b.size;
+      const [u, v] = [((x - b.x) * BOX) / S, ((y - b.y) * BOX) / S];
       if (u < -1 || v < -1 || u > BOX + 1 || v > BOX + 1) continue;
       if (b.mark === "fill" && u > 0.4 && v > 0.4 && u < BOX - 0.4 && v < BOX - 0.4) return 50;
       if (b.mark === "cross" && (near(u, v, 0.5, 0.7, 4.8, 4.6, 0.22) || near(u, v, 4.7, 0.5, 0.6, 4.9, 0.22))) return 60;
@@ -96,6 +101,21 @@ describe("QCM : feuille", () => {
   });
 });
 
+describe("QCM : grille du numéro", () => {
+  it("tient dans la bande du nom, à droite des lignes d'écriture, loin du code et des repères", () => {
+    const first = idBoxAt(0, 0);
+    const last = idBoxAt(1, ID_DIGITS - 1);
+    expect(first.x).toBeGreaterThan(WRITE_END + 10);
+    expect(last.x + ID_GRID.box).toBeLessThanOrEqual(NAME_AREA.x + NAME_AREA.w);
+    expect(first.y - 3).toBeGreaterThan(CODE.y + CODE.size / 2);
+    expect(last.y + ID_GRID.box).toBeLessThan(NAME_AREA.y + NAME_AREA.h);
+    expect(CORNERS[1].x - MARK / 2).toBeGreaterThan(last.x + ID_GRID.box + 3);
+    // Assez d'écart pour ne pas déborder sur la case voisine en cochant.
+    expect(ID_GRID.pitch - ID_GRID.box).toBeGreaterThanOrEqual(1.5);
+    expect(ID_GRID.row - ID_GRID.box).toBeGreaterThanOrEqual(2.5);
+  });
+});
+
 describe("QCM : lecture", () => {
   it("lit croix, coches et cases noircies d'une feuille numérisée", () => {
     const r = photo(spec, pupil, FULL, 1000, 1414, { noise: 14 });
@@ -127,6 +147,37 @@ describe("QCM : lecture", () => {
     const r = photo(full, dense, FULL, 1200, 1697, { noise: 12 });
     expect(r?.spec).toEqual(full);
     expect(marksIn(r)).toEqual(Array.from({ length: 60 }, (_, q) => [(q * 5) % 6]));
+  });
+
+  it("lit le numéro noirci dans la liste de la classe", () => {
+    const sheet = (marks: [string, Draw][]) => photo(spec, new Map([...pupil, ...marks]), FULL, 1000, 1414, { noise: 12 })!;
+    expect(sheet([["id0-2", "fill"], ["id1-3", "cross"]]).id).toEqual({ value: 23, doubt: false });
+    // Numéro à un chiffre : les dizaines peuvent rester vides.
+    expect(sheet([["id1-7", "tick"]]).id).toEqual({ value: 7, doubt: false });
+    expect(sheet([["id0-0", "cross"], ["id1-9", "cross"]]).id).toEqual({ value: 9, doubt: false });
+    // Grille laissée vide, ou mal remplie.
+    expect(sheet([]).id).toEqual({ value: null, doubt: false });
+    expect(sheet([["id1-1", "cross"], ["id1-4", "cross"]]).id).toEqual({ value: null, doubt: true });
+    expect(sheet([["id0-1", "cross"]]).id).toEqual({ value: null, doubt: true });
+    // Les réponses aux questions ne changent pas.
+    expect(marksIn(sheet([["id0-2", "fill"], ["id1-3", "cross"]]))).toEqual(expected);
+  });
+
+  it("lit le numéro sur une photo de biais", () => {
+    const r = photo(spec, new Map([...pupil, ["id0-1", "cross"], ["id1-8", "tick"]]), [[-22, -14], [224, -30], [240, 318], [-8, 305]], 1200, 1600, { noise: 12, shade: 0.45 });
+    expect(r?.id).toEqual({ value: 18, doubt: false });
+  });
+
+  it("lit encore les feuilles imprimées avant la grille du numéro", () => {
+    withGrid = false;
+    try {
+      const r = photo(spec, pupil, FULL, 1000, 1414, { noise: 12 });
+      expect(r?.spec).toEqual(spec);
+      expect(r?.id).toBeNull();
+      expect(marksIn(r)).toEqual(expected);
+    } finally {
+      withGrid = true;
+    }
   });
 
   it("signale les traces et les doubles réponses", () => {

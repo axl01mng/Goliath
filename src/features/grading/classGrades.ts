@@ -2,8 +2,8 @@
  * Mode classe, calculs purs : noms des élèves tirés des fichiers, barème commun à toutes les
  * copies, statistiques et tableau pour un tableur.
  */
-import type { Grading, GradingRow } from "../../state/types";
-import { formatPoints, gradingTotals } from "./grading";
+import type { Grading, GradingRow, SkillRow } from "../../state/types";
+import { formatPoints, gradingTotals, skillCode } from "./grading";
 
 type Lang = "fr" | "en";
 
@@ -72,7 +72,8 @@ export function sortCopies<T extends { student: string }>(copies: T[], lang: Lan
 
 /** Barème d'une copie, sans ses résultats ni le nom de l'élève. */
 export function schemeOf(g: Grading): Grading {
-  return { rows: g.rows.map((r) => ({ ...r, points: null })), outOf: g.outOf, step: g.step };
+  const skills = g.skills?.map((s) => ({ ...s, level: null }));
+  return { rows: g.rows.map((r) => ({ ...r, points: null })), outOf: g.outOf, step: g.step, ...(skills?.length ? { skills } : {}) };
 }
 
 /** Vrai si deux barèmes donnent la même note : questions, points et arrondi identiques. Les intitulés peuvent différer. */
@@ -84,7 +85,13 @@ export function sameScheme(a: Grading, b: Grading): boolean {
 
 /** Vrai si rien ne diffère, intitulés et ordre compris (les points ne comptent pas). */
 export function identicalScheme(a: Grading, b: Grading): boolean {
-  return sameScheme(a, b) && a.rows.every((r, i) => r.id === b.rows[i].id && r.label === b.rows[i].label);
+  const [sa, sb] = [a.skills ?? [], b.skills ?? []];
+  return (
+    sameScheme(a, b) &&
+    a.rows.every((r, i) => r.id === b.rows[i].id && r.label === b.rows[i].label) &&
+    sa.length === sb.length &&
+    sa.every((s, i) => s.id === sb[i].id && s.label === sb[i].label)
+  );
 }
 
 const labelKey = (label: string) => label.trim().toLowerCase();
@@ -98,11 +105,18 @@ export function withScheme(copy: Grading | undefined, scheme: Grading): Grading 
   const byId = new Map(copy?.rows.map((r) => [r.id, r]));
   const byLabel = new Map<string, GradingRow>();
   for (const r of copy?.rows ?? []) if (!known.has(r.id) && r.label.trim() && !byLabel.has(labelKey(r.label))) byLabel.set(labelKey(r.label), r);
+  // Compétences : les niveaux déjà donnés sont gardés de la même façon.
+  const skillIds = new Set(scheme.skills?.map((s) => s.id));
+  const skillById = new Map(copy?.skills?.map((s) => [s.id, s]));
+  const skillByLabel = new Map<string, SkillRow>();
+  for (const s of copy?.skills ?? []) if (!skillIds.has(s.id) && s.label.trim() && !skillByLabel.has(labelKey(s.label))) skillByLabel.set(labelKey(s.label), s);
+  const skills = scheme.skills?.map((s) => ({ ...s, level: (skillById.get(s.id) ?? skillByLabel.get(labelKey(s.label)))?.level ?? null }));
   return {
     rows: scheme.rows.map((r) => ({ ...r, points: (byId.get(r.id) ?? byLabel.get(labelKey(r.label)))?.points ?? null })),
     outOf: scheme.outOf,
     step: scheme.step,
     ...(copy?.student ? { student: copy.student } : {}),
+    ...(skills?.length ? { skills } : {}),
   };
 }
 
@@ -117,7 +131,7 @@ export function lostRows(copy: Grading, scheme: Grading): GradingRow[] {
 export function commonScheme(gradings: (Grading | undefined)[]): Grading | null {
   const groups: { scheme: Grading; n: number }[] = [];
   for (const g of gradings) {
-    if (!g?.rows.length) continue;
+    if (!g?.rows.length && !g?.skills?.length) continue;
     const weight = gradingTotals(g).graded ? 1000 : 1;
     const group = groups.find((x) => sameScheme(x.scheme, g));
     if (group) group.n += weight;
@@ -133,8 +147,12 @@ export function commonScheme(gradings: (Grading | undefined)[]): Grading | null 
 export type CopyStatus = "todo" | "partial" | "done";
 
 export function copyStatus(g: Grading | undefined): CopyStatus {
-  if (!g?.rows.length) return "todo";
-  const { graded, missing } = gradingTotals(g);
+  const skills = g?.skills ?? [];
+  if (!g || (!g.rows.length && !skills.length)) return "todo";
+  const totals = gradingTotals(g);
+  const evaluated = skills.filter((s) => s.level !== null).length;
+  const graded = totals.graded + evaluated;
+  const missing = totals.missing + skills.length - evaluated;
   return graded === 0 ? "todo" : missing ? "partial" : "done";
 }
 
@@ -163,6 +181,16 @@ export interface ClassStats {
   rows: RowStats[];
   /** Questions où la classe a obtenu moins de la moitié des points, de la moins réussie à la mieux réussie. */
   hardest: RowStats[];
+  skills: SkillStats[];
+}
+
+export interface SkillStats {
+  id: string;
+  label: string;
+  /** Nombre de copies à chaque niveau, de « insuffisante » à « très bonne ». */
+  counts: [number, number, number, number];
+  /** Part des copies évaluées où la compétence est acquise (satisfaisante ou très bonne). */
+  rate: number | null;
 }
 
 const average = (values: number[]) => (values.length ? values.reduce((s, v) => s + v, 0) / values.length : null);
@@ -191,6 +219,15 @@ export function classStats(gradings: (Grading | undefined)[], scheme: Grading | 
       .filter((r) => r.rate !== null && r.rate < 0.5)
       .sort((a, b) => a.rate! - b.rate!)
       .slice(0, 3),
+    skills: (scheme?.skills ?? []).map(({ id, label }): SkillStats => {
+      const counts: SkillStats["counts"] = [0, 0, 0, 0];
+      for (const g of usable) {
+        const level = g.skills?.find((s) => s.id === id)?.level;
+        if (level) counts[level - 1]++;
+      }
+      const evaluated = counts.reduce((a, b) => a + b, 0);
+      return { id, label, counts, rate: evaluated ? (counts[2] + counts[3]) / evaluated : null };
+    }),
   };
 }
 
@@ -227,12 +264,16 @@ export function classCsv(copies: { student: string; grading?: Grading }[], schem
   };
   const { max, outOf } = gradingTotals(scheme);
   const stats = classStats(copies.map((c) => c.grading), scheme);
+  // Évaluation par compétences seulement : pas de colonnes de points vides.
+  const points = scheme.rows.length > 0;
+  const skills = scheme.skills ?? [];
+  const percent = (rate: number | null) => (rate === null ? "" : `${Math.round(rate * 100)} %`);
   const lines = [
     [
       text(labels.student),
       ...scheme.rows.map((r) => text(r.max ? `${r.label} (/${formatPoints(r.max, lang)})` : r.label)),
-      text(`${labels.total} (/${formatPoints(max, lang)})`),
-      text(`${labels.grade} (/${formatPoints(outOf, lang)})`),
+      ...(points ? [text(`${labels.total} (/${formatPoints(max, lang)})`), text(`${labels.grade} (/${formatPoints(outOf, lang)})`)] : []),
+      ...skills.map((k) => text(k.label)),
       text(labels.remark),
     ],
     ...copies.map(({ student, grading }) => {
@@ -243,13 +284,16 @@ export function classCsv(copies: { student: string; grading?: Grading }[], schem
       return [
         text(student),
         ...scheme.rows.map((r) => number(other ? null : (grading?.rows.find((x) => x.id === r.id)?.points ?? null))),
-        number(complete && !other ? totals!.points : null),
-        number(complete && !other ? totals!.grade : null),
-        text(other ? `${labels.other}${complete ? ` : ${formatPoints(totals!.grade, lang)} / ${formatPoints(totals!.outOf, lang)}` : ""}` : complete ? "" : labels[status]),
+        ...(points ? [number(complete && !other ? totals!.points : null), number(complete && !other ? totals!.grade : null)] : []),
+        ...skills.map((k) => {
+          const level = other ? null : (grading?.skills?.find((x) => x.id === k.id)?.level ?? null);
+          return level ? skillCode(level, lang) : "";
+        }),
+        text(other ? `${labels.other}${complete && points ? ` : ${formatPoints(totals!.grade, lang)} / ${formatPoints(totals!.outOf, lang)}` : ""}` : complete ? "" : labels[status]),
       ];
     }),
-    [text(labels.mean), ...stats.rows.map((r) => number(r.mean)), "", number(stats.mean), ""],
-    [text(labels.rate), ...stats.rows.map((r) => (r.rate === null ? "" : `${Math.round(r.rate * 100)} %`)), "", "", ""],
+    [text(labels.mean), ...stats.rows.map((r) => number(r.mean)), ...(points ? ["", number(stats.mean)] : []), ...skills.map(() => ""), ""],
+    [text(labels.rate), ...stats.rows.map((r) => percent(r.rate)), ...(points ? ["", ""] : []), ...stats.skills.map((k) => percent(k.rate)), ""],
   ];
   return `\uFEFF${lines.map((l) => l.join(separator)).join("\r\n")}\r\n`;
 }

@@ -109,7 +109,8 @@ function spotOf(model: DocModel): GradeSpot | null {
 function placeTotal(tab: Tab) {
   const spot = useClass.getState().spot ?? DEFAULT_SPOT;
   const page = tab.model.pages[spot.page] ?? tab.model.pages[0];
-  if (!page) return;
+  // Copie évaluée seulement par compétences : pas de note à poser.
+  if (!page || !tab.model.grading?.rows.length) return;
   const size = displaySize(page);
   placeGrade(tab.id, page, displayToBase({ x: spot.x * size.w, y: spot.y * size.h }, page.width, page.height, page.rotation), GRADE_TOTAL, false);
 }

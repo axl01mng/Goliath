@@ -3,13 +3,24 @@
  * notes posées sur les pages et la relecture d'un fichier enregistré.
  */
 import { uid } from "../../lib/id";
-import type { DocModel, Grading, GradingRow, StampAnnotation } from "../../state/types";
+import type { DocModel, Grading, GradingRow, SkillLevel, SkillRow, StampAnnotation } from "../../state/types";
 
 /** Cible d'une note posée sur la page : la note finale, ou une question (son identifiant). */
 export const GRADE_TOTAL = "total";
 /** Modèle des tampons de note : ils ne figurent pas dans la liste des tampons. */
 export const GRADE_STAMP = "grade";
 export const GRADE_COLOR = "#dc2626";
+/** Cible d'une compétence posée sur la page : « skill: » suivi de son identifiant. */
+export const SKILL_TARGET = "skill:";
+export const SKILL_LEVELS: readonly SkillLevel[] = [1, 2, 3, 4];
+/** Abréviations du livret scolaire (et leur équivalent anglais). */
+export const SKILL_CODES: Record<"fr" | "en", readonly string[]> = { fr: ["MI", "MF", "MS", "TB"], en: ["I", "F", "S", "VG"] };
+/** Rouge, orange, vert clair, vert foncé. */
+export const SKILL_COLORS: readonly string[] = ["#dc2626", "#d97706", "#65a30d", "#15803d"];
+const MAX_SKILLS = 60;
+
+export const skillCode = (level: SkillLevel | null, lang: "fr" | "en") => (level ? SKILL_CODES[lang][level - 1] : "–");
+const skillOf = (g: Grading, target: string): SkillRow | undefined => (target.startsWith(SKILL_TARGET) ? g.skills?.find((s) => s.id === target.slice(SKILL_TARGET.length)) : undefined);
 
 /** Arrondis proposés ; 0,01 revient à ne pas arrondir. */
 export const GRADE_STEPS = [0.01, 0.1, 0.25, 0.5, 1] as const;
@@ -28,6 +39,8 @@ export interface GradingTemplate {
   rows: { label: string; max: number }[];
   outOf: number | null;
   step: number;
+  /** Intitulés des compétences évaluées. */
+  skills?: string[];
 }
 
 export const emptyGrading = (): Grading => ({ rows: [], outOf: null, step: 0.01 });
@@ -79,6 +92,10 @@ export function gradeLabel(g: Grading, target: string, lang: "fr" | "en"): strin
     const totals = gradingTotals(g);
     return show(totals.graded ? totals.grade : null, totals.outOf);
   }
+  if (target.startsWith(SKILL_TARGET)) {
+    const skill = skillOf(g, target);
+    return skill ? `${skill.label.trim() || "?"} : ${skillCode(skill.level, lang)}` : null;
+  }
   const row = g.rows.find((r) => r.id === target);
   if (!row) return null;
   // Question bonus, sans maximum : les points seuls.
@@ -87,20 +104,30 @@ export function gradeLabel(g: Grading, target: string, lang: "fr" | "en"): strin
 
 /** Libellé le plus large qu'une note puisse prendre : sa boîte est dimensionnée pour lui. */
 export function widestGradeLabel(g: Grading, target: string, lang: "fr" | "en"): string {
+  const skill = skillOf(g, target);
+  if (skill) return `${skill.label.trim() || "?"} : ${[...SKILL_CODES[lang]].sort((a, b) => b.length - a.length)[0]}`;
   const max = target === GRADE_TOTAL ? gradingTotals(g).outOf : (g.rows.find((r) => r.id === target)?.max ?? 0);
   return `${formatPoints(Math.floor(Math.max(max, 1)) - 0.25, lang)} / ${formatPoints(max, lang)}`;
 }
 
-/** Barème à garder dans le document : il contient au moins une question, ou le nom de l'élève. */
-export const keptGrading = (g: Grading | undefined): Grading | undefined => (g && (g.rows.length || g.student) ? g : undefined);
+/** Couleur d'une note posée : rouge, ou celle du niveau d'une compétence (gris : pas encore évaluée). */
+export function gradeColor(g: Grading, target: string): string {
+  const skill = skillOf(g, target);
+  if (!skill) return GRADE_COLOR;
+  return skill.level ? SKILL_COLORS[skill.level - 1] : "#6b7280";
+}
+
+/** Barème à garder dans le document : il contient au moins une question ou une compétence, ou le nom de l'élève. */
+export const keptGrading = (g: Grading | undefined): Grading | undefined => (g && (g.rows.length || g.skills?.length || g.student) ? g : undefined);
 
 /** Remplace le barème et met à jour les notes déjà posées ; celles d'une question supprimée partent avec elle. */
 export function withGrading(model: DocModel, grading: Grading | undefined, lang: "fr" | "en"): DocModel {
   const annotations = model.annotations.flatMap((a) => {
     if (a.type !== "stamp" || a.grade === undefined) return [a];
-    const label = grading?.rows.length ? gradeLabel(grading, a.grade, lang) : null;
+    const label = grading?.rows.length || grading?.skills?.length ? gradeLabel(grading, a.grade, lang) : null;
     if (label === null) return [];
-    return [label === a.label ? a : ({ ...a, label } satisfies StampAnnotation)];
+    const color = gradeColor(grading!, a.grade);
+    return [label === a.label && color === a.color ? a : ({ ...a, label, color } satisfies StampAnnotation)];
   });
   const next: DocModel = { ...model, annotations };
   if (grading) next.grading = grading;
@@ -116,12 +143,22 @@ export function nextRow(g: Grading, label: (n: number) => string): GradingRow {
   return { id: uid("q"), label: label(n), max: g.rows[g.rows.length - 1]?.max ?? 2, points: null };
 }
 
+/** Compétence suivante : « Compétence 3 ». */
+export function nextSkill(g: Grading, label: (n: number) => string): SkillRow {
+  const names = new Set(g.skills?.map((s) => s.label));
+  let n = (g.skills?.length ?? 0) + 1;
+  while (names.has(label(n))) n++;
+  return { id: uid("c"), label: label(n), level: null };
+}
+
 export function toTemplate(g: Grading, name: string): GradingTemplate {
-  return { id: uid("b"), name, rows: g.rows.map(({ label, max }) => ({ label, max })), outOf: g.outOf, step: g.step };
+  const skills = g.skills?.map((s) => s.label);
+  return { id: uid("b"), name, rows: g.rows.map(({ label, max }) => ({ label, max })), outOf: g.outOf, step: g.step, ...(skills?.length ? { skills } : {}) };
 }
 
 export function fromTemplate(tpl: GradingTemplate): Grading {
-  return { rows: tpl.rows.map((r) => ({ id: uid("q"), label: r.label, max: r.max, points: null })), outOf: tpl.outOf, step: tpl.step };
+  const skills = tpl.skills?.map((label): SkillRow => ({ id: uid("c"), label, level: null }));
+  return { rows: tpl.rows.map((r) => ({ id: uid("q"), label: r.label, max: r.max, points: null })), outOf: tpl.outOf, step: tpl.step, ...(skills?.length ? { skills } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -150,7 +187,20 @@ export function normalizeGrading(value: unknown): Grading | undefined {
     return [{ id: row.id, label: typeof row.label === "string" ? row.label.slice(0, MAX_LABEL) : "", max, points }];
   });
   const student = typeof raw.student === "string" ? raw.student.trim().slice(0, MAX_STUDENT) : "";
-  return rows.length || student ? { rows, ...scaleOf(raw), ...(student ? { student } : {}) } : undefined;
+  const skills = normalizeSkills(raw.skills, seen);
+  return rows.length || student || skills.length ? { rows, ...scaleOf(raw), ...(student ? { student } : {}), ...(skills.length ? { skills } : {}) } : undefined;
+}
+
+/** Compétences lues dans un fichier : identifiants uniques, niveau de 1 à 4 ou aucun. */
+function normalizeSkills(value: unknown, seen: Set<string>): SkillRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_SKILLS).flatMap((v): SkillRow[] => {
+    const raw = record(v);
+    if (!raw || typeof raw.id !== "string" || !raw.id || seen.has(raw.id)) return [];
+    seen.add(raw.id);
+    const level = (SKILL_LEVELS as readonly unknown[]).includes(raw.level) ? (raw.level as SkillLevel) : null;
+    return [{ id: raw.id, label: typeof raw.label === "string" ? raw.label.slice(0, MAX_LABEL) : "", level }];
+  });
 }
 
 export function normalizeTemplates(value: unknown): GradingTemplate[] {
@@ -163,7 +213,8 @@ export function normalizeTemplates(value: unknown): GradingTemplate[] {
       const max = positive(row?.max);
       return row && max !== null ? [{ label: typeof row.label === "string" ? row.label.slice(0, MAX_LABEL) : "", max }] : [];
     });
-    return rows.length ? [{ id: raw.id, name: raw.name.slice(0, 120), rows, ...scaleOf(raw) }] : [];
+    const skills = Array.isArray(raw.skills) ? raw.skills.filter((s): s is string => typeof s === "string").map((s) => s.slice(0, MAX_LABEL)).slice(0, MAX_SKILLS) : [];
+    return rows.length || skills.length ? [{ id: raw.id, name: raw.name.slice(0, 120), rows, ...scaleOf(raw), ...(skills.length ? { skills } : {}) }] : [];
   });
 }
 

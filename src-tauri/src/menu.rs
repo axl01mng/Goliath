@@ -2,10 +2,8 @@
 //! (et menu « Goliath » sur macOS). Les libellés suivent la langue choisie dans les préférences.
 
 use crate::state::AppState;
-use tauri::menu::{
-    IsMenuItem, Menu, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu,
-    SubmenuBuilder,
-};
+use serde::Serialize;
+use tauri::menu::{Menu, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
 const IS_MAC: bool = cfg!(target_os = "macos");
@@ -76,6 +74,7 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "fit_page" => tr!("Ajuster à la page", "Fit Page"),
         "go_to_page" => tr!("Aller à la page…", "Go to Page…"),
         "toggle_sidebar" => tr!("Afficher/masquer les miniatures", "Toggle Thumbnails"),
+        "toggle_outline" => tr!("Afficher le sommaire", "Show Bookmarks"),
         "toggle_properties" => tr!("Afficher/masquer les propriétés", "Toggle Properties"),
         "toggle_comments" => tr!("Afficher/masquer les commentaires", "Toggle Comments"),
         "toggle_grading" => tr!("Correction de copies", "Grading"),
@@ -167,12 +166,14 @@ pub fn label(lang: &str, key: &str) -> &'static str {
         "rotate_ccw" => tr!("Pivoter à gauche", "Rotate Left"),
         "duplicate_page" => tr!("Dupliquer la page", "Duplicate Page"),
         "delete_page" => tr!("Supprimer la page", "Delete Page"),
+        "add_bookmark" => tr!("Ajouter un signet", "Add Bookmark"),
         "minimize" => tr!("Réduire", "Minimize"),
         "maximize" => tr!("Agrandir", "Zoom"),
         "fullscreen" => tr!("Plein écran", "Enter Full Screen"),
         "next_tab" => tr!("Onglet suivant", "Next Tab"),
         "prev_tab" => tr!("Onglet précédent", "Previous Tab"),
         "detach_tab" => tr!("Détacher l'onglet dans une nouvelle fenêtre", "Move Tab to New Window"),
+        "command_palette" => tr!("Rechercher une commande…", "Find a Command…"),
         "shortcuts" => tr!("Raccourcis clavier", "Keyboard Shortcuts"),
         "check_updates" => tr!("Rechercher des mises à jour…", "Check for Updates…"),
         "set_default" => tr!("Définir comme lecteur PDF par défaut…", "Set as Default PDF Reader…"),
@@ -233,8 +234,227 @@ pub fn accelerator(key: &str) -> Option<&'static str> {
         "next_tab" => "Ctrl+Tab",
         "prev_tab" => "Ctrl+Shift+Tab",
         "shortcuts" => "F1",
+        "command_palette" => "CmdOrCtrl+K",
+        "add_bookmark" => "CmdOrCtrl+B",
         _ => return None,
     })
+}
+
+/// Élément prédéfini par le système (presse-papiers, fenêtre, menu de l'application sur macOS).
+#[derive(Clone, Copy, Debug)]
+pub enum Predefined {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Minimize,
+    Maximize,
+    Fullscreen,
+    Services,
+    Hide,
+    HideOthers,
+    ShowAll,
+}
+
+/// Description du menu, indépendante de Tauri : elle sert à construire le menu natif et la liste
+/// des commandes de la palette (Ctrl+K), qui restent ainsi identiques.
+#[derive(Debug)]
+pub enum Node {
+    /// Commande : son identifiant est aussi la clé de son libellé.
+    Item(&'static str),
+    Separator,
+    /// Sous-menu : clé de son titre et contenu.
+    Sub(&'static str, Vec<Node>),
+    Predefined(Predefined),
+    /// Fichiers récents (contenu variable).
+    Recent,
+}
+
+use Node::{Item, Separator as Sep, Sub};
+
+fn sub(title: &'static str, ids: &[&'static str]) -> Node {
+    Sub(title, ids.iter().map(|id| if *id == "-" { Sep } else { Item(id) }).collect())
+}
+
+/// Menus de la barre, dans l'ordre (le menu « Goliath » en tête sur macOS).
+pub fn menu_tree() -> Vec<Node> {
+    let mut tree = Vec::new();
+    if IS_MAC {
+        tree.push(Sub(
+            "menu_app",
+            vec![
+                Item("about"),
+                Sep,
+                Item("preferences"),
+                Sep,
+                Node::Predefined(Predefined::Services),
+                Sep,
+                Node::Predefined(Predefined::Hide),
+                Node::Predefined(Predefined::HideOthers),
+                Node::Predefined(Predefined::ShowAll),
+                Sep,
+                Item("quit"),
+            ],
+        ));
+    }
+
+    let mut file = vec![
+        Item("new_document"),
+        Item("photos"),
+        Item("open_class"),
+        Item("split_stack"),
+        Item("new_window"),
+        Item("open"),
+        Node::Recent,
+        Sep,
+        Item("save"),
+        Item("save_as"),
+        Item("save_text"),
+        Item("compress"),
+        Sep,
+        Item("protect"),
+        Item("doc_properties"),
+        Item("print"),
+        Sep,
+        Item("close_tab"),
+        Item("close_window"),
+    ];
+    if !IS_MAC {
+        file.extend([Sep, Item("quit")]);
+    }
+    tree.push(Sub("menu_file", file));
+
+    let mut edit = vec![
+        Item("undo"),
+        Item("redo"),
+        Sep,
+        Node::Predefined(Predefined::Cut),
+        Node::Predefined(Predefined::Copy),
+        Node::Predefined(Predefined::Paste),
+        Node::Predefined(Predefined::SelectAll),
+        Sep,
+        Item("find"),
+        Item("find_next"),
+        Item("find_prev"),
+        Sep,
+        Item("delete_selection"),
+    ];
+    if !IS_MAC {
+        edit.extend([Sep, Item("preferences")]);
+    }
+    tree.push(Sub("menu_edit", edit));
+
+    tree.push(Sub(
+        "menu_view",
+        vec![
+            Item("zoom_in"),
+            Item("zoom_out"),
+            Item("zoom_reset"),
+            Item("fit_width"),
+            Item("fit_page"),
+            Sep,
+            sub("menu_page_display", &["scroll_continuous", "scroll_page", "-", "spread_none", "spread_pairs", "spread_cover"]),
+            sub("menu_page_colors", &["page_theme_normal", "page_theme_sepia", "page_theme_night"]),
+            Item("toggle_grid"),
+            sub("menu_navigation", &["first_page", "prev_page", "next_page", "last_page", "go_to_page", "-", "nav_back", "nav_forward"]),
+            Sep,
+            Item("toggle_sidebar"),
+            Item("toggle_outline"),
+            Item("toggle_properties"),
+            Item("toggle_comments"),
+            Item("toggle_grading"),
+            Sep,
+            Item("easy_read"),
+            Item("reading_ruler"),
+            Sep,
+            Item("read_mode"),
+            Item("auto_scroll"),
+            sub("menu_read_aloud", &["read_page", "read_document", "read_pause", "read_stop"]),
+            Item("presentation"),
+        ],
+    ));
+
+    tree.push(Sub(
+        "menu_tools",
+        vec![
+            sub(
+                "menu_annotate",
+                &[
+                    "tool_select", "tool_hand", "tool_zoom_area", "tool_snapshot", "-", "tool_highlight", "tool_underline", "tool_strikeout",
+                    "tool_replace", "tool_caret", "tool_note", "-", "tool_text", "tool_textbox", "tool_callout", "add_math", "tool_edit_text", "-",
+                    "tool_stamp",
+                ],
+            ),
+            sub("menu_draw", &["tool_ink", "tool_eraser", "-", "tool_rect", "tool_ellipse", "tool_line", "tool_arrow", "tool_polygon", "tool_polyline", "tool_cloud"]),
+            sub("menu_fill_sign", &["tool_fill_blank", "-", "tool_check", "tool_cross", "tool_dot", "-", "add_signature", "add_image"]),
+            sub("menu_measure", &["tool_measure_distance", "tool_measure_perimeter", "tool_measure_area"]),
+            sub("menu_geometry", &["geo_ruler", "geo_square", "geo_protractor", "geo_compass"]),
+            sub("menu_qcm", &["qcm_create", "qcm_grade"]),
+            sub("menu_form", &["tool_form_edit", "-", "tool_form_text", "tool_form_check", "tool_form_radio", "tool_form_combo", "tool_form_list"]),
+            sub("menu_redact", &["tool_redact", "redact_search", "-", "redact_apply"]),
+            Sep,
+            Item("ocr"),
+            Sep,
+            Item("revision"),
+            Item("cards"),
+            Item("quiz"),
+            Sep,
+            sub("menu_pages", &["rotate_cw", "rotate_ccw", "duplicate_page", "delete_page", "insert_blank", "-", "decor", "add_bookmark"]),
+            Sep,
+            Item("merge"),
+            Item("split"),
+            Item("extract"),
+            Sep,
+            Item("compare"),
+        ],
+    ));
+
+    let mut window = vec![Node::Predefined(Predefined::Minimize), Node::Predefined(Predefined::Maximize)];
+    if IS_MAC {
+        window.push(Node::Predefined(Predefined::Fullscreen));
+    }
+    window.extend([Sep, Item("next_tab"), Item("prev_tab"), Item("detach_tab")]);
+    tree.push(Sub("menu_window", window));
+
+    let mut help = vec![Item("command_palette"), Item("shortcuts"), Item("check_updates")];
+    if cfg!(windows) {
+        help.push(Item("set_default"));
+    }
+    if !IS_MAC {
+        help.extend([Sep, Item("about")]);
+    }
+    tree.push(Sub("menu_help", help));
+    tree
+}
+
+/// Commande de la palette : identifiant, libellé, chemin dans le menu et raccourci natif.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogEntry {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub path: Vec<&'static str>,
+    pub accelerator: Option<&'static str>,
+}
+
+/// Toutes les commandes du menu, avec le chemin pour y accéder, dans l'ordre du menu.
+pub fn catalog(lang: &str) -> Vec<CatalogEntry> {
+    fn walk(lang: &str, nodes: &[Node], path: &mut Vec<&'static str>, out: &mut Vec<CatalogEntry>) {
+        for node in nodes {
+            match node {
+                Item(id) => out.push(CatalogEntry { id, label: label(lang, id), path: path.clone(), accelerator: accelerator(id) }),
+                Sub(title, children) => {
+                    path.push(label(lang, title));
+                    walk(lang, children, path, out);
+                    path.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(lang, &menu_tree(), &mut Vec::new(), &mut out);
+    out
 }
 
 fn item<R: Runtime, M: Manager<R>>(app: &M, lang: &str, id: &str) -> tauri::Result<MenuItem<R>> {
@@ -245,352 +465,62 @@ fn item<R: Runtime, M: Manager<R>>(app: &M, lang: &str, id: &str) -> tauri::Resu
     builder.build(app)
 }
 
-fn submenu<R: Runtime>(
-    app: &AppHandle<R>,
-    title: &str,
-    items: &[&dyn IsMenuItem<R>],
-) -> tauri::Result<Submenu<R>> {
-    SubmenuBuilder::new(app, title).items(items).build()
+fn predefined<R: Runtime>(app: &AppHandle<R>, lang: &str, kind: Predefined) -> tauri::Result<PredefinedMenuItem<R>> {
+    let text = |key| Some(label(lang, key));
+    match kind {
+        Predefined::Cut => PredefinedMenuItem::cut(app, text("cut")),
+        Predefined::Copy => PredefinedMenuItem::copy(app, text("copy")),
+        Predefined::Paste => PredefinedMenuItem::paste(app, text("paste")),
+        Predefined::SelectAll => PredefinedMenuItem::select_all(app, text("select_all")),
+        Predefined::Minimize => PredefinedMenuItem::minimize(app, text("minimize")),
+        Predefined::Maximize => PredefinedMenuItem::maximize(app, text("maximize")),
+        Predefined::Fullscreen => PredefinedMenuItem::fullscreen(app, text("fullscreen")),
+        Predefined::Services => PredefinedMenuItem::services(app, text("services")),
+        Predefined::Hide => PredefinedMenuItem::hide(app, text("hide")),
+        Predefined::HideOthers => PredefinedMenuItem::hide_others(app, text("hide_others")),
+        Predefined::ShowAll => PredefinedMenuItem::show_all(app, text("show_all")),
+    }
+}
+
+fn recent_menu<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<Submenu<R>> {
+    let recents = app.state::<AppState>().recent.lock().unwrap().entries.clone();
+    let mut b = SubmenuBuilder::with_id(app, "menu_recent", label(lang, "menu_recent"));
+    if recents.is_empty() {
+        b = b.item(&MenuItemBuilder::with_id("recent_none", label(lang, "recent_empty")).enabled(false).build(app)?);
+    } else {
+        for (i, entry) in recents.iter().enumerate() {
+            b = b.item(&MenuItemBuilder::with_id(format!("recent:{i}"), &entry.name).build(app)?);
+        }
+        b = b.separator().item(&item(app, lang, "recent_clear")?);
+    }
+    b.build()
+}
+
+fn build_submenu<R: Runtime>(app: &AppHandle<R>, lang: &str, title: &str, children: &[Node]) -> tauri::Result<Submenu<R>> {
+    let mut b = SubmenuBuilder::new(app, label(lang, title));
+    for child in children {
+        b = match child {
+            Item(id) => b.item(&item(app, lang, id)?),
+            Sep => b.separator(),
+            Sub(title, nested) => b.item(&build_submenu(app, lang, title, nested)?),
+            Node::Predefined(kind) => b.item(&predefined(app, lang, *kind)?),
+            Node::Recent => b.item(&recent_menu(app, lang)?),
+        };
+    }
+    b.build()
 }
 
 pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let state = app.state::<AppState>();
-    let lang = state.language();
-    let lang = lang.as_str();
-    let recents = state.recent.lock().unwrap().entries.clone();
-    let sep = || PredefinedMenuItem::separator(app);
-    let it = |id: &str| item(app, lang, id);
-
-    // --- Fichiers récents ---
-    let recent_menu = {
-        let mut b = SubmenuBuilder::with_id(app, "menu_recent", label(lang, "menu_recent"));
-        if recents.is_empty() {
-            b = b.item(
-                &MenuItemBuilder::with_id("recent_none", label(lang, "recent_empty"))
-                    .enabled(false)
-                    .build(app)?,
-            );
-        } else {
-            for (i, entry) in recents.iter().enumerate() {
-                b = b.item(&MenuItemBuilder::with_id(format!("recent:{i}"), &entry.name).build(app)?);
-            }
-            b = b.separator().item(&it("recent_clear")?);
-        }
-        b.build()?
-    };
-
-    let file_menu = {
-        let mut b = SubmenuBuilder::new(app, label(lang, "menu_file"))
-            .item(&it("new_document")?)
-            .item(&it("photos")?)
-            .item(&it("open_class")?)
-            .item(&it("split_stack")?)
-            .item(&it("new_window")?)
-            .item(&it("open")?)
-            .item(&recent_menu)
-            .separator()
-            .item(&it("save")?)
-            .item(&it("save_as")?)
-            .item(&it("save_text")?)
-            .item(&it("compress")?)
-            .separator()
-            .item(&it("protect")?)
-            .item(&it("doc_properties")?)
-            .item(&it("print")?)
-            .separator()
-            .item(&it("close_tab")?)
-            .item(&it("close_window")?);
-        if !IS_MAC {
-            b = b.separator().item(&it("quit")?);
-        }
-        b.build()?
-    };
-
-    let edit_menu = {
-        let mut b = SubmenuBuilder::new(app, label(lang, "menu_edit"))
-            .item(&it("undo")?)
-            .item(&it("redo")?)
-            .separator()
-            .item(&PredefinedMenuItem::cut(app, Some(label(lang, "cut")))?)
-            .item(&PredefinedMenuItem::copy(app, Some(label(lang, "copy")))?)
-            .item(&PredefinedMenuItem::paste(app, Some(label(lang, "paste")))?)
-            .item(&PredefinedMenuItem::select_all(app, Some(label(lang, "select_all")))?)
-            .separator()
-            .item(&it("find")?)
-            .item(&it("find_next")?)
-            .item(&it("find_prev")?)
-            .separator()
-            .item(&it("delete_selection")?);
-        if !IS_MAC {
-            b = b.separator().item(&it("preferences")?);
-        }
-        b.build()?
-    };
-
-    let page_display_menu = submenu(
-        app,
-        label(lang, "menu_page_display"),
-        &[
-            &it("scroll_continuous")?,
-            &it("scroll_page")?,
-            &sep()?,
-            &it("spread_none")?,
-            &it("spread_pairs")?,
-            &it("spread_cover")?,
-        ],
-    )?;
-
-    let page_colors_menu = submenu(
-        app,
-        label(lang, "menu_page_colors"),
-        &[&it("page_theme_normal")?, &it("page_theme_sepia")?, &it("page_theme_night")?],
-    )?;
-
-    let navigation_menu = submenu(
-        app,
-        label(lang, "menu_navigation"),
-        &[
-            &it("first_page")?,
-            &it("prev_page")?,
-            &it("next_page")?,
-            &it("last_page")?,
-            &it("go_to_page")?,
-            &sep()?,
-            &it("nav_back")?,
-            &it("nav_forward")?,
-        ],
-    )?;
-
-    let read_aloud_menu = submenu(
-        app,
-        label(lang, "menu_read_aloud"),
-        &[&it("read_page")?, &it("read_document")?, &it("read_pause")?, &it("read_stop")?],
-    )?;
-
-    let view_menu = submenu(
-        app,
-        label(lang, "menu_view"),
-        &[
-            &it("zoom_in")?,
-            &it("zoom_out")?,
-            &it("zoom_reset")?,
-            &it("fit_width")?,
-            &it("fit_page")?,
-            &sep()?,
-            &page_display_menu,
-            &page_colors_menu,
-            &it("toggle_grid")?,
-            &navigation_menu,
-            &sep()?,
-            &it("toggle_sidebar")?,
-            &it("toggle_properties")?,
-            &it("toggle_comments")?,
-            &it("toggle_grading")?,
-            &sep()?,
-            &it("easy_read")?,
-            &it("reading_ruler")?,
-            &sep()?,
-            &it("read_mode")?,
-            &it("auto_scroll")?,
-            &read_aloud_menu,
-            &it("presentation")?,
-        ],
-    )?;
-
-    let annotate_menu = submenu(
-        app,
-        label(lang, "menu_annotate"),
-        &[
-            &it("tool_select")?,
-            &it("tool_hand")?,
-            &it("tool_zoom_area")?,
-            &it("tool_snapshot")?,
-            &sep()?,
-            &it("tool_highlight")?,
-            &it("tool_underline")?,
-            &it("tool_strikeout")?,
-            &it("tool_replace")?,
-            &it("tool_caret")?,
-            &it("tool_note")?,
-            &sep()?,
-            &it("tool_text")?,
-            &it("tool_textbox")?,
-            &it("tool_callout")?,
-            &it("add_math")?,
-            &it("tool_edit_text")?,
-            &sep()?,
-            &it("tool_stamp")?,
-        ],
-    )?;
-
-    let draw_menu = submenu(
-        app,
-        label(lang, "menu_draw"),
-        &[
-            &it("tool_ink")?,
-            &it("tool_eraser")?,
-            &sep()?,
-            &it("tool_rect")?,
-            &it("tool_ellipse")?,
-            &it("tool_line")?,
-            &it("tool_arrow")?,
-            &it("tool_polygon")?,
-            &it("tool_polyline")?,
-            &it("tool_cloud")?,
-        ],
-    )?;
-
-    let fill_sign_menu = submenu(
-        app,
-        label(lang, "menu_fill_sign"),
-        &[&it("tool_fill_blank")?, &sep()?, &it("tool_check")?, &it("tool_cross")?, &it("tool_dot")?, &sep()?, &it("add_signature")?, &it("add_image")?],
-    )?;
-
-    let measure_menu = submenu(
-        app,
-        label(lang, "menu_measure"),
-        &[&it("tool_measure_distance")?, &it("tool_measure_perimeter")?, &it("tool_measure_area")?],
-    )?;
-
-    let geometry_menu = submenu(
-        app,
-        label(lang, "menu_geometry"),
-        &[&it("geo_ruler")?, &it("geo_square")?, &it("geo_protractor")?, &it("geo_compass")?],
-    )?;
-
-    let qcm_menu = submenu(app, label(lang, "menu_qcm"), &[&it("qcm_create")?, &it("qcm_grade")?])?;
-
-    let form_menu = submenu(
-        app,
-        label(lang, "menu_form"),
-        &[
-            &it("tool_form_edit")?,
-            &sep()?,
-            &it("tool_form_text")?,
-            &it("tool_form_check")?,
-            &it("tool_form_radio")?,
-            &it("tool_form_combo")?,
-            &it("tool_form_list")?,
-        ],
-    )?;
-
-    let redact_menu = submenu(
-        app,
-        label(lang, "menu_redact"),
-        &[&it("tool_redact")?, &it("redact_search")?, &sep()?, &it("redact_apply")?],
-    )?;
-
-    let pages_menu = submenu(
-        app,
-        label(lang, "menu_pages"),
-        &[
-            &it("rotate_cw")?,
-            &it("rotate_ccw")?,
-            &it("duplicate_page")?,
-            &it("delete_page")?,
-            &it("insert_blank")?,
-            &sep()?,
-            &it("decor")?,
-        ],
-    )?;
-
-    let tools_menu = submenu(
-        app,
-        label(lang, "menu_tools"),
-        &[
-            &annotate_menu,
-            &draw_menu,
-            &fill_sign_menu,
-            &measure_menu,
-            &geometry_menu,
-            &qcm_menu,
-            &form_menu,
-            &redact_menu,
-            &sep()?,
-            &it("ocr")?,
-            &sep()?,
-            &it("revision")?,
-            &it("cards")?,
-            &it("quiz")?,
-            &sep()?,
-            &pages_menu,
-            &sep()?,
-            &it("merge")?,
-            &it("split")?,
-            &it("extract")?,
-            &sep()?,
-            &it("compare")?,
-        ],
-    )?;
-
-    let window_menu = {
-        let mut b = SubmenuBuilder::new(app, label(lang, "menu_window"))
-            .item(&PredefinedMenuItem::minimize(app, Some(label(lang, "minimize")))?)
-            .item(&PredefinedMenuItem::maximize(app, Some(label(lang, "maximize")))?);
-        if IS_MAC {
-            b = b.item(&PredefinedMenuItem::fullscreen(app, Some(label(lang, "fullscreen")))?);
-        }
-        b.separator()
-            .item(&it("next_tab")?)
-            .item(&it("prev_tab")?)
-            .item(&it("detach_tab")?)
-            .build()?
-    };
-
-    let help_menu = {
-        let mut b = SubmenuBuilder::new(app, label(lang, "menu_help"))
-            .item(&it("shortcuts")?)
-            .item(&it("check_updates")?);
-        if cfg!(windows) {
-            b = b.item(&it("set_default")?);
-        }
-        if !IS_MAC {
-            b = b.separator().item(&it("about")?);
-        }
-        b.build()?
-    };
-
+    let lang = app.state::<AppState>().language();
     let mut menu = MenuBuilder::new(app);
-    if IS_MAC {
-        let app_menu = SubmenuBuilder::new(app, label(lang, "menu_app"))
-            .item(&it("about")?)
-            .separator()
-            .item(&it("preferences")?)
-            .separator()
-            .item(&PredefinedMenuItem::services(app, Some(label(lang, "services")))?)
-            .separator()
-            .item(&PredefinedMenuItem::hide(app, Some(label(lang, "hide")))?)
-            .item(&PredefinedMenuItem::hide_others(app, Some(label(lang, "hide_others")))?)
-            .item(&PredefinedMenuItem::show_all(app, Some(label(lang, "show_all")))?)
-            .separator()
-            .item(&it("quit")?)
-            .build()?;
-        menu = menu.item(&app_menu);
+    for node in menu_tree() {
+        if let Sub(title, children) = node {
+            menu = menu.item(&build_submenu(app, &lang, title, &children)?);
+        }
     }
-    menu.items(&[&file_menu, &edit_menu, &view_menu, &tools_menu, &window_menu, &help_menu])
-        .build()
+    menu.build()
 }
 
-/// Identifiants des commandes du menu (hors fichiers récents et éléments prédéfinis).
-#[cfg(test)]
-const MENU_COMMANDS: &[&str] = &[
-    "about", "preferences", "quit", "new_document", "photos", "open_class", "split_stack", "qcm_create", "qcm_grade", "new_window", "open", "save", "save_as", "save_text", "compress",
-    "protect", "doc_properties", "print", "close_tab", "close_window", "undo", "redo", "find", "find_next", "find_prev",
-    "delete_selection", "zoom_in", "zoom_out", "zoom_reset", "fit_width", "fit_page", "go_to_page",
-    "toggle_sidebar", "toggle_properties", "toggle_comments", "toggle_grading", "presentation", "read_mode", "easy_read", "reading_ruler", "auto_scroll",
-    "scroll_continuous", "scroll_page", "spread_none", "spread_pairs", "spread_cover", "page_theme_normal",
-    "page_theme_sepia", "page_theme_night", "toggle_grid", "first_page", "prev_page", "next_page", "last_page",
-    "nav_back", "nav_forward", "read_page", "read_document", "read_pause", "read_stop", "tool_select",
-    "tool_hand", "tool_zoom_area", "tool_snapshot", "tool_highlight", "tool_underline", "tool_strikeout",
-    "tool_replace", "tool_caret", "tool_note", "tool_text", "tool_textbox", "tool_callout", "tool_edit_text",
-    "tool_stamp", "tool_ink", "tool_eraser", "tool_rect", "tool_ellipse", "tool_line", "tool_arrow",
-    "tool_polygon", "tool_polyline", "tool_cloud", "tool_fill_blank", "tool_check", "tool_cross", "tool_dot",
-    "tool_measure_distance", "tool_measure_perimeter", "tool_measure_area", "tool_form_edit", "tool_form_text",
-    "tool_form_check", "tool_form_radio", "tool_form_combo", "tool_form_list", "tool_redact", "redact_search",
-    "redact_apply", "ocr", "decor", "revision", "cards", "quiz", "geo_ruler", "geo_square", "geo_protractor", "geo_compass", "compare", "add_image", "add_math", "add_signature",
-    "merge", "split", "extract", "insert_blank", "rotate_cw", "rotate_ccw", "duplicate_page", "delete_page",
-    "next_tab", "prev_tab", "detach_tab", "shortcuts", "check_updates", "set_default", "recent_clear",
-];
 
 /// Reconstruit le menu (changement de langue ou de la liste des fichiers récents).
 pub fn refresh_menu<R: Runtime>(app: &AppHandle<R>) {
@@ -607,13 +537,53 @@ pub fn refresh_menu<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
+    /// Identifiants de toutes les commandes du menu, titres des sous-menus compris.
+    fn all_keys(nodes: &[Node], out: &mut Vec<&'static str>) {
+        for node in nodes {
+            match node {
+                Node::Item(id) => out.push(id),
+                Node::Sub(title, children) => {
+                    out.push(title);
+                    all_keys(children, out);
+                }
+                _ => {}
+            }
+        }
+    }
 
     #[test]
     fn chaque_commande_a_un_libelle_dans_les_deux_langues() {
-        for id in MENU_COMMANDS {
+        let mut keys = vec!["menu_recent", "recent_empty", "recent_clear", "cut", "copy", "paste", "select_all", "minimize", "maximize"];
+        all_keys(&menu_tree(), &mut keys);
+        for id in keys {
             assert_ne!(label("fr", id), "?", "libellé français manquant : {id}");
             assert_ne!(label("en", id), "?", "libellé anglais manquant : {id}");
         }
+    }
+
+    #[test]
+    fn chaque_commande_n_apparait_qu_une_fois() {
+        let mut seen = HashSet::new();
+        for entry in catalog("fr") {
+            assert!(seen.insert(entry.id), "commande en double dans le menu : {}", entry.id);
+        }
+    }
+
+    #[test]
+    fn la_palette_reprend_le_menu_avec_son_chemin() {
+        let fr = catalog("fr");
+        let qcm = fr.iter().find(|e| e.id == "qcm_create").unwrap();
+        assert_eq!(qcm.label, "Créer un QCM…");
+        assert_eq!(qcm.path, vec!["Outils", "QCM"]);
+        let save = fr.iter().find(|e| e.id == "save").unwrap();
+        assert_eq!(save.accelerator, Some("CmdOrCtrl+S"));
+        let en = catalog("en");
+        assert_eq!(en.len(), fr.len());
+        assert_eq!(en.iter().find(|e| e.id == "qcm_create").unwrap().path, vec!["Tools", "Quiz"]);
+        // Ni éléments prédéfinis ni fichiers récents : ils n'ont pas de commande à exécuter.
+        assert!(fr.iter().all(|e| !e.id.starts_with("recent") && e.label != "?"));
     }
 
     #[test]
@@ -621,10 +591,22 @@ mod tests {
         if IS_MAC {
             return;
         }
-        for id in MENU_COMMANDS {
-            if let Some(acc) = accelerator(id) {
+        for entry in catalog("fr") {
+            if let Some(acc) = entry.accelerator {
                 let digit = acc.chars().last().is_some_and(|c| c.is_ascii_digit());
-                assert!(!(acc.contains("Alt") && acc.contains("Ctrl") && digit), "{id} : {acc}");
+                assert!(!(acc.contains("Alt") && acc.contains("Ctrl") && digit), "{} : {acc}", entry.id);
+            }
+        }
+    }
+
+    #[test]
+    fn deux_commandes_n_ont_jamais_le_meme_raccourci() {
+        let mut seen = std::collections::HashMap::new();
+        for entry in catalog("fr") {
+            if let Some(acc) = entry.accelerator {
+                if let Some(other) = seen.insert(acc, entry.id) {
+                    panic!("{acc} : {other} et {}", entry.id);
+                }
             }
         }
     }

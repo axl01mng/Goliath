@@ -66,6 +66,8 @@ export interface Prefs {
   mcqs: Mcq[];
   /** Fiche de révision : sens donné à chaque couleur de surligneur (« Définitions »). */
   highlightNames: Record<string, string>;
+  /** Palette de commandes : dernières commandes lancées, la plus récente en tête. */
+  paletteRecent: string[];
 }
 
 const initialLanguage = (): Lang => {
@@ -106,6 +108,7 @@ export const DEFAULT_PREFS: Prefs = {
   classList: [],
   mcqs: [],
   highlightNames: {},
+  paletteRecent: [],
 };
 
 interface PrefsStore extends Prefs {
@@ -170,6 +173,7 @@ function sanitize(raw: Partial<Prefs>): Partial<Prefs> {
     const names = Object.entries(raw.highlightNames).filter(([key, name]) => /^_?#[0-9a-f]{6}$/.test(key) && typeof name === "string");
     out.highlightNames = Object.fromEntries(names.slice(0, 100).map(([key, name]) => [key, name.slice(0, 60)]));
   }
+  if (Array.isArray(raw.paletteRecent)) out.paletteRecent = raw.paletteRecent.filter((id): id is string => typeof id === "string" && /^[a-z_:0-9]{1,60}$/.test(id)).slice(0, 12);
   return out;
 }
 

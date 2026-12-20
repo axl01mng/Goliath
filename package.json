@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --workspace",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
     "tauri": "tauri",
     "icon": "node scripts/generate-icon.mjs && tauri icon app-icon.png",
     "dist": "tauri build && node scripts/collect-installers.mjs"

@@ -32,9 +32,12 @@ import { pruneOrphanFields, selectChoices } from "./fields";
 import { writeFields } from "./formFields";
 import { collectGarbage } from "./gc";
 import { GOLIATH_ATTACHMENT, GOLIATH_NM_PREFIX, serializeEdits } from "./goliathData";
+import { equationText } from "../math/textItems";
 import { writeEncrypted } from "../security/pdfCrypt";
 import { writeDecor, type DecorOptions } from "../decor/writeDecor";
+import { writeMathText } from "./mathText";
 import { ocrTextOps } from "./ocrText";
+import { pruneDeadDestinations, writeOutline } from "./outlineWrite";
 import { DictSink, DocResources, editedRegion, PageSink, paintAnnotation, paintEditedText, type AssetInput } from "./painter";
 import { removeTextInRegions, type RegionResult } from "./textEdit";
 
@@ -424,9 +427,14 @@ async function addEditableAnnotation(
     case "image":
       entries.Name = a.signature ? "Signature" : "Image";
       break;
-    case "math":
+    case "math": {
       entries.Name = "Equation";
+      // Texte de remplacement : lu par les lecteurs d'écran et listé avec les commentaires.
+      const text = equationText(a.latex);
+      if (text) entries.Contents = PDFHexString.fromText(a.comment ? `${text}
+${a.comment}` : text);
       break;
+    }
   }
   const ref = ctx.register(ctx.obj(entries as never));
   // Pas de page.node.addAnnot : il « normalise » la page et entoure son contenu d'une paire
@@ -521,6 +529,9 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
   // L'habillage passe après le reste : le filigrane recouvre aussi les images pleine page.
   const decor = !options.flatten && embed && !options.fixedDecor ? model.decor : undefined;
   await writeDecor(doc, finalPages, model, res, { live: !!decor, places: options.places });
+  // Texte des équations : trouvé par la recherche et copié dans tous les lecteurs. Il est réécrit à
+  // chaque enregistrement tant que les équations restent modifiables.
+  await writeMathText(doc, finalPages, model, res, { live: embed && !options.flatten });
 
   // 4. Champs de formulaire créés ou modifiés, nettoyage, aplatissement éventuel.
   const written = writeFields(doc, model, finalPages, warnings);
@@ -548,6 +559,10 @@ export async function exportPdf(input: ExportInput): Promise<ExportResult> {
       modificationDate: new Date(),
     });
   }
+
+  // 6. Sommaire : celui du modèle s'il a été modifié ; plus aucune destination vers une page supprimée.
+  if (model.outline) writeOutline(doc, model.outline, model.pages, finalPages);
+  if (input.baseKey) pruneDeadDestinations(doc, finalPages);
 
   collectGarbage(doc);
   // Document créé dans Goliath (sans fichier source) : Goliath en est aussi le créateur.
