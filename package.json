@@ -1,7 +1,7 @@
 {
   "name": "goliath",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "description": "Goliath — vos PDF, sans limites. Lecteur et éditeur PDF hors ligne.",
   "scripts": {
