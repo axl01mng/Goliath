@@ -326,6 +326,11 @@ function diagnose(proc) {
     `WebView2 installé : ${run("reg", ["query", webview, "/v", "pv"])}`,
     `Goliath : ${run("tasklist", ["/V", "/FO", "LIST", "/FI", `PID eq ${proc.pid}`])}`,
     `Processus WebView2 : ${run("tasklist", ["/FI", "IMAGENAME eq msedgewebview2.exe"])}`,
+    // Arguments réellement reçus par le navigateur de WebView2 (le port de débogage y est-il ?).
+    `Ligne de commande WebView2 : ${run("powershell", ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -match 'webview-exe-name=Goliath' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1).CommandLine"])}`,
+    `Ports en écoute : ${run("powershell", ["-NoProfile", "-Command", "Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -gt 9000 -and $_.LocalPort -lt 10000 } | ForEach-Object { '{0}:{1} ({2})' -f $_.LocalAddress, $_.LocalPort, $_.OwningProcess }"])}`,
+    `Stratégies Edge : ${run("reg", ["query", "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge", "/s"])}`,
+    `Variable : WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=${process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ?? "(absente du test, transmise à Goliath)"}`,
     `Capture de l'écran : ${shot}`,
   ].join("\n");
 }
