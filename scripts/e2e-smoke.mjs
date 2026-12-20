@@ -301,7 +301,33 @@ async function connect(proc, timeout = 60000) {
     }
     await sleep(200);
   }
+  console.log(diagnose(proc));
   throw new Error("WebView2 ne répond pas sur le port de débogage");
+}
+
+/** État de la machine quand la fenêtre ne répond pas : processus WebView2, fenêtres, écran. */
+function diagnose(proc) {
+  const run = (cmd, args) => {
+    try {
+      return execFileSync(cmd, args, { encoding: "utf8" }).trim();
+    } catch (err) {
+      return `(${cmd} : ${err.message.split("\n")[0]})`;
+    }
+  };
+  const webview = "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+  const shot = path.join(out, "bureau.png").replace(/'/g, "''");
+  run("powershell", [
+    "-NoProfile",
+    "-Command",
+    `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size); $bmp.Save('${shot}')`,
+  ]);
+  return [
+    "--- diagnostic ---",
+    `WebView2 installé : ${run("reg", ["query", webview, "/v", "pv"])}`,
+    `Goliath : ${run("tasklist", ["/V", "/FO", "LIST", "/FI", `PID eq ${proc.pid}`])}`,
+    `Processus WebView2 : ${run("tasklist", ["/FI", "IMAGENAME eq msedgewebview2.exe"])}`,
+    `Capture de l'écran : ${shot}`,
+  ].join("\n");
 }
 
 async function closeWindow(proc) {
