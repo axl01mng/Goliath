@@ -9,7 +9,7 @@
 //   node scripts/e2e-smoke.mjs <goliath.exe> [dossier de sortie]
 //
 // L'exécutable vient de `npx tauri build --debug --no-bundle` (interface embarquée, comme une
-// version publiée). Le dossier de sortie reçoit des captures d'écran et le journal de la console ;
+// version publiée) ; une version installée convient aussi. Le dossier de sortie reçoit des captures d'écran et le journal de la console ;
 // en cas d'échec, une capture de l'état au moment de l'erreur.
 //
 // En local : fermer Goliath avant (une seule instance à la fois : le fichier serait ouvert dans
@@ -376,6 +376,9 @@ async function main() {
   const proc = spawn(exe, [pdfPath], {
     env: {
       ...process.env,
+      // Version de développement : Goliath ouvre lui-même le port (voir with_debug_port, windows.rs).
+      // Version installée : la variable de WebView2, prise en compte sur la plupart des machines.
+      GOLIATH_DEBUG_PORT: String(PORT),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
       WEBVIEW2_USER_DATA_FOLDER: path.join(work, "webview"),
     },

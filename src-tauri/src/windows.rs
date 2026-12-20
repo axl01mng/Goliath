@@ -39,6 +39,21 @@ fn system_dark() -> Option<bool> {
     None
 }
 
+/// Version de développement seulement : `GOLIATH_DEBUG_PORT` ouvre le débogage distant de WebView2 sur
+/// ce port, pour le test de bout en bout (scripts/e2e-smoke.mjs). La variable
+/// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS n'est pas toujours prise en compte (machines de GitHub
+/// Actions). Les arguments par défaut de wry sont repris : ils sont remplacés, pas complétés, et
+/// toutes les fenêtres doivent avoir les mêmes.
+fn with_debug_port<'a, R: Runtime, M: Manager<R>>(builder: WebviewWindowBuilder<'a, R, M>) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(port) = std::env::var("GOLIATH_DEBUG_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
+        return builder.additional_browser_args(&format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --remote-debugging-port={port}"
+        ));
+    }
+    builder
+}
+
 /// Fenêtre active (sinon la fenêtre principale, sinon n'importe laquelle).
 pub fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     let windows = app.webview_windows();
@@ -62,7 +77,7 @@ pub fn create_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Webvi
         .find(|w| w.label == MAIN_LABEL)
         .cloned()
         .unwrap_or_default();
-    let mut builder = WebviewWindowBuilder::from_config(app, &config)?;
+    let mut builder = with_debug_port(WebviewWindowBuilder::from_config(app, &config)?);
     if let Some(color) = app_background(app) {
         builder = builder.background_color(color);
     }
@@ -80,6 +95,7 @@ pub fn create_doc_window<R: Runtime>(app: &AppHandle<R>, session: Option<String>
         .min_inner_size(760.0, 520.0)
         .zoom_hotkeys_enabled(false)
         .initialization_script(format!("window.__GOLIATH_BOOT__ = {boot};"));
+    builder = with_debug_port(builder);
     if let Some(color) = app_background(app) {
         builder = builder.background_color(color);
     }
