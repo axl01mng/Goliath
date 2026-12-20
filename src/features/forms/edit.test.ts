@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeFormPdf, makePdf } from "../../test/pdfFixtures";
 import { fake } from "../../test/fakeBackend";
+import { usePrefs } from "../../state/prefs";
 import { disposeResources, resources } from "../../state/registry";
 import { activeTab, getTab, isDirty, useApp } from "../../state/store";
 import type { FieldAnnotation, FieldKind, Tab } from "../../state/types";
@@ -39,6 +40,8 @@ function add(id: string, kind: FieldKind, labels = noLabel, at = { x: 100, y: 10
 }
 
 beforeEach(() => {
+  // Noms par défaut des champs en français, quelle que soit la langue de la machine.
+  usePrefs.setState({ language: "fr" });
   fake.reset();
   useApp.setState({ tabs: [], activeTabId: null, dialog: null, dialogStack: [], toasts: [] });
 });
